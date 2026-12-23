@@ -1,32 +1,58 @@
 {
   "manifest_version": 3,
   "name": "YouTube Subscription Organizer",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Sort your YouTube subscriptions into folders and sub folders with drag and drop, and filter the Subscriptions feed by folder.",
   "minimum_chrome_version": "116",
-  "permissions": ["storage", "unlimitedStorage"],
-  "host_permissions": ["https://www.youtube.com/*"],
+  "permissions": [
+    "storage",
+    "unlimitedStorage",
+    "contextMenus"
+  ],
+  "host_permissions": [
+    "https://www.youtube.com/*"
+  ],
   "background": {
     "service_worker": "background.js"
   },
   "content_scripts": [
     {
-      "matches": ["https://www.youtube.com/*"],
-      "js": ["lib/ytparse.js", "content/bridge.js"],
+      "matches": [
+        "https://www.youtube.com/*"
+      ],
+      "js": [
+        "lib/ytparse.js",
+        "content/bridge.js"
+      ],
       "world": "MAIN",
       "run_at": "document_idle"
     },
     {
-      "matches": ["https://www.youtube.com/*"],
-      "js": ["lib/tree.js", "lib/ytparse.js", "lib/store.js", "ui/tree-view.js", "content/content.js"],
-      "css": ["content/content.css"],
+      "matches": [
+        "https://www.youtube.com/*"
+      ],
+      "js": [
+        "lib/tree.js",
+        "lib/ytparse.js",
+        "lib/store.js",
+        "ui/tree-view.js",
+        "content/content.js"
+      ],
+      "css": [
+        "content/content.css"
+      ],
       "run_at": "document_idle"
     }
   ],
   "web_accessible_resources": [
     {
-      "resources": ["ui/tree-view.css", "content/sidebar.css"],
-      "matches": ["https://www.youtube.com/*"]
+      "resources": [
+        "ui/tree-view.css",
+        "content/sidebar.css"
+      ],
+      "matches": [
+        "https://www.youtube.com/*"
+      ]
     }
   ],
   "action": {

@@ -10,7 +10,9 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const read = (p) => readFileSync(path.join(ROOT, p), 'utf8');
 
 export function videoItem(handle, title) {
-  return `<ytd-rich-item-renderer><div id="details"><a id="avatar-link" href="/@${handle}"><img></a>
+  const v = title.replace(/\W/g, '');
+  return `<ytd-rich-item-renderer><a id="thumbnail" href="/watch?v=${v}"><img class="thumb" src="https://i.ytimg.com/vi/${v}/hq.jpg"></a>
+    <div id="details"><a id="avatar-link" href="/@${handle}"><img></a>
     <h3><a href="/watch?v=${title.replace(/\W/g, '')}">${title}</a></h3>
     <ytd-channel-name><div id="text"><a href="/@${handle}">${handle}</a></div></ytd-channel-name></div></ytd-rich-item-renderer>`;
 }

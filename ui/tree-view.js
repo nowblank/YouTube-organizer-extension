@@ -10,10 +10,13 @@
  * Options:
  *   compact            smaller rows (sidebar)
  *   clickOpensChannel  a plain click on a channel opens it (sidebar); otherwise it selects it
- *   change(fn)         run fn(tree) to change the tree, then save it (returns a promise)
+ *   change(fn, label)  run fn(tree) to change the tree, then save it (returns a promise).
+ *                      `label` (optional) describes a move or delete, so the page can offer Undo.
  *   folderClick(id)    a folder's name was clicked (id may be YSOTree.UNGROUPED)
  *   openChannel(id, newTab)
- *   resolveDrop(urlText) -> Promise<channel id or ''>  for links dragged in from YouTube
+ *   resolveDrop(drop) -> Promise<channel id or ''>  for things dragged in from YouTube;
+ *                      drop = { key, url, html } (key: the channel of the video card that was dragged)
+ *   ungroupedLimit     show at most this many Ungrouped channels until "Show all" is pressed
  *   notify(text)       short message to show
  *   activeFolder       folder to highlight (the one the feed is filtered to)
  *   emptyHint          text when there are no folders and no subscriptions yet
@@ -23,6 +26,7 @@
   const T = root.YSOTree;
   const UNG = T.UNGROUPED;
   const MIME = 'application/x-yso';
+  const CARD_MIME = 'application/x-yso-channel'; // set by content.js when a YouTube video card is dragged
 
   function el(tag, attrs, ...kids) {
     const n = document.createElement(tag);
@@ -72,6 +76,7 @@
     let dragging = null;     // { kind: 'folder', id } | { kind: 'channels', ids }
     let hoverTimer = null;
     let visibleChannels = []; // order shown, for shift-click ranges
+    let showAllUngrouped = false;
 
     const list = el('div', { class: 'yso-tree' + (opts.compact ? ' compact' : ''), role: 'tree' });
     container.append(list);
@@ -79,9 +84,12 @@
     const titleOf = (id) => (model.channels[id] && model.channels[id].t) || '';
     const subsSet = () => new Set(model.subs.ids || []);
 
-    function change(fn) {
-      return Promise.resolve(opts.change(fn)).catch((e) => opts.notify && opts.notify(String(e && e.message || e)));
+    function change(fn, label) {
+      return Promise.resolve(opts.change(fn, label)).catch((e) => opts.notify && opts.notify(String(e && e.message || e)));
     }
+
+    const folderName = (id) => (id && model.tree.folders[id] ? '"' + model.tree.folders[id].name + '"' : 'Ungrouped');
+    const howMany = (n) => n + (n === 1 ? ' channel' : ' channels');
 
     // --- Rows ----------------------------------------------------------------------
 
@@ -212,7 +220,15 @@
       const ungShown = ungIds.filter(showChannel);
       if (ungIds.length && (!filterText || ungShown.length)) {
         list.append(ungroupedRow(ungIds.length));
-        if (tree.ungroupedOpen || filterText) for (const cid of ungShown) list.append(channelRow(cid, 1, null, subs, complete));
+        if (tree.ungroupedOpen || filterText) {
+          const limit = opts.ungroupedLimit && !showAllUngrouped && !filterText ? opts.ungroupedLimit : Infinity;
+          for (const cid of ungShown.slice(0, limit)) list.append(channelRow(cid, 1, null, subs, complete));
+          if (ungShown.length > limit) {
+            list.append(el('div', { class: 'row more', style: '--depth:1' },
+              el('button', { class: 'new', onclick: () => { showAllUngrouped = true; render(); } }, el('span', { text: 'Show all ' + ungShown.length })))
+            );
+          }
+        }
       }
 
       const folderHasHit = (fid) => {
@@ -249,7 +265,7 @@
       const n = T.channelsUnder(model.tree, fid).size;
       const where = f.parent ? 'its parent folder' : 'Ungrouped';
       const msg = 'Delete the folder "' + f.name + '"?' + (n || f.kids.length ? '\n\nIts channels and sub folders move to ' + (f.parent ? where : f.kids.length ? 'the top level and Ungrouped' : where) + ', nothing is unsubscribed.' : '');
-      if (root.confirm(msg)) change((t) => T.deleteFolder(t, fid));
+      if (root.confirm(msg)) change((t) => T.deleteFolder(t, fid), 'Deleted the folder "' + f.name + '"');
     }
 
     // --- Drag and drop -----------------------------------------------------------
@@ -268,7 +284,7 @@
 
     function isExternal(dt) {
       const types = Array.from((dt && dt.types) || []);
-      return !types.includes(MIME) && (types.includes('text/uri-list') || types.includes('text/plain') || types.includes('text/x-moz-url'));
+      return !types.includes(MIME) && (types.includes(CARD_MIME) || types.includes('text/uri-list') || types.includes('text/plain') || types.includes('text/x-moz-url') || types.includes('text/html'));
     }
 
     /** What a drop at this row and height would do, or null if it can't go there. */
@@ -283,14 +299,15 @@
       const tree = model.tree;
 
       if (what.kind === 'folder') {
-        if (kind === 'end') return { mark: 'before', row, run: (t) => T.moveFolder(t, what.id, null, null) };
+        const label = 'Moved the folder ' + folderName(what.id);
+        if (kind === 'end') return { mark: 'before', row, label, run: (t) => T.moveFolder(t, what.id, null, null) };
         if (kind !== 'folder' || id === what.id) return null;
         const target = tree.folders[id];
         if (!target) return null;
         const pos = frac < 0.25 ? 'before' : frac > 0.75 ? 'after' : 'into';
         if (pos === 'into') {
           if (T.isInside(tree, id, what.id)) return null;
-          return { mark: 'into', row, run: (t) => T.moveFolder(t, what.id, id, null) };
+          return { mark: 'into', row, label, run: (t) => T.moveFolder(t, what.id, id, null) };
         }
         if (target.parent && T.isInside(tree, target.parent, what.id)) return null;
         const sibs = target.parent ? tree.folders[target.parent].kids : tree.top;
@@ -298,9 +315,9 @@
         if (pos === 'after' && target.open && target.kids.length) {
           // Right below an open folder means first inside it.
           if (T.isInside(tree, id, what.id)) return null;
-          return { mark: 'after', row, run: (t) => T.moveFolder(t, what.id, id, target.kids[0] === what.id ? target.kids[1] || null : target.kids[0]) };
+          return { mark: 'after', row, label, run: (t) => T.moveFolder(t, what.id, id, target.kids[0] === what.id ? target.kids[1] || null : target.kids[0]) };
         }
-        return { mark: pos, row, run: (t) => T.moveFolder(t, what.id, target.parent, before === what.id ? sibs[sibs.indexOf(what.id) + 1] || null : before) };
+        return { mark: pos, row, label, run: (t) => T.moveFolder(t, what.id, target.parent, before === what.id ? sibs[sibs.indexOf(what.id) + 1] || null : before) };
       }
 
       // Channels (ours or dragged in from YouTube).
@@ -321,8 +338,9 @@
     }
 
     function finishPlan(p, ids) {
-      if (p.run) return change(p.run);
-      return change((t) => T.moveChannels(t, ids, p.dest, p.before)).then(() => {
+      if (p.run) return change(p.run, p.label);
+      const single = ids.length === 1 ? '"' + titleOf(ids[0]) + '"' : howMany(ids.length);
+      return change((t) => T.moveChannels(t, ids, p.dest, p.before), 'Moved ' + (single === '""' ? howMany(1) : single) + ' to ' + folderName(p.dest)).then(() => {
         selected = new Set();
         if (p.dest && model.tree.folders[p.dest] && !model.tree.folders[p.dest].open) change((t) => T.setOpen(t, p.dest, true));
       });
@@ -385,10 +403,12 @@
         await finishPlan(p, was.ids || []);
         return;
       }
-      // A link dragged in from YouTube (a channel's name or picture).
+      // Something dragged in from YouTube: a video card, a channel's name or picture, a link.
       const dt = e.dataTransfer;
-      const raw = (dt.getData('text/uri-list') || dt.getData('text/x-moz-url') || dt.getData('text/plain') || '').split(/\r?\n/).find((l) => l && !l.startsWith('#')) || '';
-      const cid = opts.resolveDrop ? await opts.resolveDrop(raw) : '';
+      let key = null;
+      try { key = JSON.parse(dt.getData(CARD_MIME) || 'null'); } catch (err) { key = null; }
+      const url = (dt.getData('text/uri-list') || dt.getData('text/x-moz-url') || dt.getData('text/plain') || '').split(/\r?\n/).find((l) => l && !l.startsWith('#')) || '';
+      const cid = opts.resolveDrop ? await opts.resolveDrop({ key, url: url.trim(), html: dt.getData('text/html') || '' }) : '';
       if (cid) await finishPlan(p, [cid]);
     });
 

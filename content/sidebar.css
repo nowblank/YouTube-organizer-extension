@@ -35,3 +35,7 @@
 }
 .yso-bar .clear[hidden] { display: none; }
 .yso-bar .info { color: var(--yt-spec-text-secondary, #606060); font-size: 13px; }
+.hbtn.arrow { font-size: 11px; width: 22px; height: 22px; transition: transform 0.12s ease; }
+.hbtn.arrow.open { transform: rotate(90deg); }
+.head { padding-left: 4px; }
+.body[hidden] { display: none; }

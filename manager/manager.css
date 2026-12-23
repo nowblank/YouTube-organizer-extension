@@ -35,4 +35,6 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; pa
 .tree-wrap .yso-tree { --yso-fg: var(--fg); --yso-fg2: var(--fg2); --yso-hover: var(--hover); --yso-active: var(--sel); --yso-accent: var(--accent); }
 #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #212121; color: #fff;
   padding: 10px 16px; border-radius: 8px; opacity: 0; transition: opacity 0.2s; pointer-events: none; max-width: 90vw; }
-#toast.show { opacity: 1; }
+#toast.show { opacity: 1; pointer-events: auto; }
+#toast { display: flex; gap: 16px; align-items: center; }
+#toast button { background: none; border: 0; color: #3ea6ff; font-weight: 500; padding: 2px; }

@@ -83,3 +83,5 @@
 }
 .yso-tree .row.drop-before::before { top: -1px; }
 .yso-tree .row.drop-after::after { bottom: -1px; }
+.yso-tree .row.more { cursor: default; }
+.yso-tree .row.more:hover { background: none; }

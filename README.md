@@ -30,6 +30,21 @@ folders as deep as you like, and drag and drop everywhere.
   signed in to the same browser account (up to about 2,500 sorted channels; beyond that they
   stay on this computer). **Save a backup** and **Load a backup** move them anywhere.
 
+### New in 0.2
+
+- **Drag whole videos:** drag any video card (its picture or title) onto a folder to move that
+  video's channel there. Channel names and pictures work too, from any YouTube page.
+- **Right-click menu:** right-click a video or a channel on YouTube and choose
+  **Move channel to folder**, with sub folders as sub menus.
+- **Undo:** every move and delete shows an **Undo** button for a few seconds. On the organizer
+  page, Ctrl+Z (Cmd+Z on a Mac) also works.
+- **New subscriptions show up sooner:** after you press Subscribe or Unsubscribe, the list is read
+  again a few seconds later.
+- **Tidier sidebar:** fold the whole Folders section away with its arrow, and a long Ungrouped list
+  shows 25 channels with a **Show all** button.
+- **Faster and safer:** the Subscriptions feed filter remembers which channel each video belongs to,
+  and a read that YouTube cuts off part way no longer drops channels out of Ungrouped.
+
 It only reads your subscription list. It never subscribes, unsubscribes or changes anything on
 your YouTube account, and it sends nothing anywhere except to youtube.com, as you.
 
@@ -97,6 +112,8 @@ from this computer (save a backup first if you want to be safe).
    - Drop on the **middle** of a folder: goes inside it.
    - Drop on the **top or bottom edge** of a folder: a folder goes above or below it.
    - Drop **between channels**: puts a channel in that exact spot.
+   - You can also drag a video, or a channel's name or picture, from anywhere on YouTube onto a
+     folder, or right-click it and choose **Move channel to folder**.
 3. **Lots of channels:** the organizer page (the arrow button next to **Folders**, or the
    toolbar icon) has more room, search, and multi-select (Ctrl-click, Cmd-click on a Mac, or
    Shift-click), plus **Sort A to Z** on each folder.
