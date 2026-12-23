@@ -39,12 +39,18 @@ Download the file for your browser from the [packages](packages) folder.
 
 | Browser | File |
 |---|---|
-| Chrome, Edge, Brave, Opera, Vivaldi | [youtube-subscription-organizer-chromium.zip](packages/youtube-subscription-organizer-chromium.zip) |
+| Chrome | [youtube-subscription-organizer-chrome.zip](packages/youtube-subscription-organizer-chrome.zip) |
+| Edge | [youtube-subscription-organizer-edge.zip](packages/youtube-subscription-organizer-edge.zip) |
+| Brave | [youtube-subscription-organizer-brave.zip](packages/youtube-subscription-organizer-brave.zip) |
+| Opera | [youtube-subscription-organizer-opera.zip](packages/youtube-subscription-organizer-opera.zip) |
+| Vivaldi | [youtube-subscription-organizer-vivaldi.zip](packages/youtube-subscription-organizer-vivaldi.zip) |
 | Firefox (140 or later) | [youtube-subscription-organizer-firefox.zip](packages/youtube-subscription-organizer-firefox.zip) |
+
+You can also download them from the [Releases](../../releases) page.
 
 ### Chrome, Edge, Brave, Opera or Vivaldi
 
-1. Download **youtube-subscription-organizer-chromium.zip** (click the file, then the download button).
+1. Download the zip with your browser's name, for example **youtube-subscription-organizer-chrome.zip**.
 2. Unzip it somewhere permanent, for example `Documents\youtube-organizer`.
    The browser runs the extension from this folder, so don't delete or move it later.
 3. Open the extensions page by typing this in the address bar and pressing Enter:
@@ -116,10 +122,10 @@ page has a button to take those out.
 
 ## For developers
 
-The files in this repository are the Chromium version and can be loaded unpacked as they are.
+The files in this repository are the version for Chrome, Edge, Brave, Opera and Vivaldi, and can be loaded unpacked as they are.
 
 ```
-node tools/build.mjs        # makes dist/<browser>/ and the zips in packages/ (Node.js 18+, nothing to install)
+node tools/build.mjs        # makes dist/<browser>/ and one zip per browser in packages/ (Node.js 18+, nothing to install)
 npm install && npm test     # automated checks (jsdom is only needed for the tests)
 node tools/make-icons.mjs   # redraws the icons
 ```
@@ -128,7 +134,7 @@ Run the build after every change and commit the new zips.
 
 | File | What it is |
 |---|---|
-| `manifest.json` | what the extension is and what it may access (Chromium version) |
+| `manifest.json` | what the extension is and what it may access (Chrome, Edge, Brave, Opera, Vivaldi version) |
 | `lib/tree.js` | the folder tree: moving, nesting, counts, repairs, backups |
 | `lib/ytparse.js` | reading YouTube's subscription data and channel links |
 | `lib/store.js` | saving, and syncing to other computers in pieces |
@@ -139,4 +145,4 @@ Run the build after every change and commit the new zips.
 | `popup/` | the window from the toolbar icon |
 | `background.js` | opens the organizer page, reads subscriptions when no YouTube tab is open |
 | `tests/` | automated checks on stand-in YouTube data and a stand-in YouTube page (made-up channels) |
-| `packages/` | ready-to-install zips |
+| `packages/` | ready-to-install zips, one per browser |
