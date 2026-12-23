@@ -4,9 +4,9 @@
  *
  *   node tools/build.mjs
  *
- * The files in the repository are the Chromium version (Chrome, Edge, Brave, Opera, Vivaldi).
+ * The files in the repository are the version for Chrome, Edge, Brave, Opera and Vivaldi.
  * This script copies them into dist/<browser>/ with the manifest adjusted for that browser,
- * and zips each copy into packages/. It needs only Node.js 18 or later; nothing to install.
+ * and zips each copy into packages/ as youtube-subscription-organizer-<browser>.zip. It needs only Node.js 18 or later; nothing to install.
  * The zips come out byte-for-byte the same for the same files, so a rebuild with no code
  * changes shows no change in git.
  */
@@ -23,9 +23,15 @@ const NAME = 'youtube-subscription-organizer';
 // Everything the extension itself is made of. Nothing else goes into a package.
 const INCLUDE = ['manifest.json', 'background.js', 'lib', 'content', 'ui', 'manager', 'popup', 'icons'];
 
+// Chrome, Edge, Brave, Opera and Vivaldi all run the manifest as it is in the repository.
+// Each still gets its own zip, named after the browser, so people pick the one with their browser's name.
+const same = (m) => m;
 const TARGETS = {
-  // Chrome, Edge, Brave, Opera, Vivaldi: the manifest as it is in the repository.
-  chromium: (m) => m,
+  chrome: same,
+  edge: same,
+  brave: same,
+  opera: same,
+  vivaldi: same,
 
   // Firefox 140 or later. Firefox runs the background as a page, not a service worker.
   firefox: (m) => {
@@ -131,6 +137,11 @@ async function main() {
   for (const rel of INCLUDE) files.push(...(await listFiles(rel)));
   await fs.rm(DIST, { recursive: true, force: true });
   await fs.mkdir(PACKAGES, { recursive: true });
+  // Remove zips for browsers no longer built (for example the old single "chromium" zip).
+  for (const name of await fs.readdir(PACKAGES)) {
+    const m = new RegExp('^' + NAME + '-(.+)\\.zip$').exec(name);
+    if (m && !(m[1] in TARGETS)) await fs.rm(path.join(PACKAGES, name));
+  }
   for (const [target, adjust] of Object.entries(TARGETS)) {
     const manifest = adjust(structuredClone(base));
     const entries = [];
