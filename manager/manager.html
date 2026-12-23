@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Subscription folders</title>
+  <link rel="icon" href="../icons/icon32.png">
+  <link rel="stylesheet" href="../ui/tree-view.css">
+  <link rel="stylesheet" href="manager.css">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <img src="../icons/icon48.png" alt="" width="32" height="32">
+      <div>
+        <h1>Subscription folders</h1>
+        <p id="status" class="muted">Loading&hellip;</p>
+      </div>
+    </div>
+    <div class="tools">
+      <button id="refresh" type="button">Read my subscriptions again</button>
+      <button id="export" type="button">Save a backup</button>
+      <label class="button" for="import">Load a backup</label>
+      <input id="import" type="file" accept=".json,application/json" hidden>
+    </div>
+  </header>
+
+  <main>
+    <section class="panel">
+      <div class="bar">
+        <input id="search" type="search" placeholder="Find a channel or folder" aria-label="Find a channel or folder">
+        <button id="new" type="button" class="primary">New folder</button>
+      </div>
+      <div id="selection" class="selection" hidden>
+        <span id="selcount"></span>
+        <label>Move to
+          <select id="moveto" aria-label="Move the selected channels to"></select>
+        </label>
+        <button id="selclear" type="button">Clear selection</button>
+      </div>
+      <div id="tree" class="tree-wrap"></div>
+      <p id="gone" class="muted small" hidden></p>
+    </section>
+
+    <aside class="help">
+      <h2>How it works</h2>
+      <ul>
+        <li><strong>Drag anything:</strong> channels into folders, folders into other folders, and both up and down to change the order.</li>
+        <li><strong>Many at once:</strong> Ctrl-click (Cmd on a Mac) or Shift-click channels, then drag one of them, or use <em>Move to</em>.</li>
+        <li><strong>One place each:</strong> a channel lives in one folder. Dragging it somewhere else moves it.</li>
+        <li><strong>Ungrouped:</strong> new subscriptions land here until you sort them.</li>
+        <li><strong>On YouTube:</strong> the same folders are in the left sidebar. Drag a channel's name or picture from any YouTube page onto a folder there. Click a folder to see only its videos on the Subscriptions page.</li>
+        <li><strong>Folder buttons:</strong> point at a folder to add a folder inside it, rename it, sort it A to Z or delete it. Deleting never unsubscribes; its channels move up a level.</li>
+      </ul>
+      <p id="sync" class="muted small"></p>
+    </aside>
+  </main>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <script src="../lib/tree.js"></script>
+  <script src="../lib/ytparse.js"></script>
+  <script src="../lib/store.js"></script>
+  <script src="../ui/tree-view.js"></script>
+  <script src="manager.js"></script>
+</body>
+</html>

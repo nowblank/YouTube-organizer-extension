@@ -1,0 +1,126 @@
+/*
+ * YouTube Subscription Organizer - the part that runs inside YouTube's own page.
+ *
+ * It asks YouTube for your subscription list the same way YouTube's "All subscriptions" page
+ * does, using YouTube's own settings from the page and your existing sign-in. It only reads;
+ * it never subscribes, unsubscribes or changes anything on your account. Nothing leaves
+ * youtube.com.
+ *
+ * It talks to content.js with window messages:
+ *   in : { yso: 'to-page', type: 'subs', req }
+ *   out: { yso: 'from-page', type: 'subs', req, ok, channels, complete, error }
+ */
+(function () {
+  'use strict';
+  if (window.__ysoBridge) return;
+  window.__ysoBridge = true;
+
+  const MAX_PAGES = 200;
+
+  function cfg(key) {
+    try { return window.ytcfg && typeof window.ytcfg.get === 'function' ? window.ytcfg.get(key) : undefined; } catch (e) { return undefined; }
+  }
+
+  function cookie(name) {
+    const m = document.cookie.split(/;\s*/).find((c) => c.startsWith(name + '='));
+    return m ? decodeURIComponent(m.slice(name.length + 1)) : '';
+  }
+
+  async function sha1Hex(str) {
+    const buf = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(str));
+    return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  /** The Authorization header YouTube's own page sends with signed-in requests. */
+  async function authHeader() {
+    const origin = location.origin;
+    const ts = Math.floor(Date.now() / 1000);
+    const parts = [];
+    const sapisid = cookie('SAPISID') || cookie('__Secure-3PAPISID');
+    if (sapisid) parts.push('SAPISIDHASH ' + ts + '_' + await sha1Hex(ts + ' ' + sapisid + ' ' + origin));
+    const p1 = cookie('__Secure-1PAPISID');
+    if (p1) parts.push('SAPISID1PHASH ' + ts + '_' + await sha1Hex(ts + ' ' + p1 + ' ' + origin));
+    const p3 = cookie('__Secure-3PAPISID');
+    if (p3) parts.push('SAPISID3PHASH ' + ts + '_' + await sha1Hex(ts + ' ' + p3 + ' ' + origin));
+    return parts.join(' ');
+  }
+
+  async function call(endpoint, body) {
+    const context = cfg('INNERTUBE_CONTEXT');
+    if (!context) throw new Error('not-ready');
+    const headers = {
+      'Content-Type': 'application/json',
+      'X-Goog-AuthUser': String(cfg('SESSION_INDEX') || 0),
+      'X-Origin': location.origin
+    };
+    const clientName = cfg('INNERTUBE_CONTEXT_CLIENT_NAME');
+    const clientVersion = cfg('INNERTUBE_CLIENT_VERSION');
+    if (clientName) headers['X-Youtube-Client-Name'] = String(clientName);
+    if (clientVersion) headers['X-Youtube-Client-Version'] = String(clientVersion);
+    if (context.client && context.client.visitorData) headers['X-Goog-Visitor-Id'] = context.client.visitorData;
+    const delegated = cfg('DELEGATED_SESSION_ID');
+    if (delegated) headers['X-Goog-PageId'] = String(delegated);
+    const auth = await authHeader();
+    if (auth) headers.Authorization = auth;
+    const key = cfg('INNERTUBE_API_KEY');
+    const url = '/youtubei/v1/' + endpoint + '?prettyPrint=false' + (key ? '&key=' + encodeURIComponent(key) : '');
+    const res = await fetch(url, { method: 'POST', credentials: 'same-origin', headers, body: JSON.stringify(Object.assign({ context }, body)) });
+    if (!res.ok) throw new Error('YouTube answered ' + res.status);
+    return res.json();
+  }
+
+  async function readSubscriptions() {
+    const P = window.YSOParse;
+    if (!P) return { ok: false, error: "parser-missing" };
+    if (cfg('LOGGED_IN') === false) return { ok: false, error: 'signed-out' };
+    const byId = new Map();
+    let complete = false;
+    let lastError = '';
+    // 1. The "All subscriptions" page, page by page.
+    try {
+      let data = await call('browse', { browseId: 'FEchannels' });
+      for (let page = 0; page < MAX_PAGES; page++) {
+        for (const c of P.extractChannels(data)) if (!byId.has(c.id)) byId.set(c.id, c);
+        const token = P.findContinuation(data);
+        if (!token) { complete = true; break; }
+        data = await call('browse', { continuation: token });
+      }
+    } catch (e) {
+      lastError = String(e && e.message || e);
+    }
+    // 2. If that gave nothing (YouTube changed the page), the sidebar's Subscriptions list.
+    if (!byId.size) {
+      try {
+        const guide = await call('guide', {});
+        const list = P.extractChannels(guide, { guideOnly: true });
+        for (const c of list) byId.set(c.id, c);
+        complete = list.length > 0;
+      } catch (e) {
+        lastError = lastError || String(e && e.message || e);
+      }
+    }
+    if (!byId.size) return { ok: false, error: lastError || 'none-found' };
+    return { ok: true, channels: [...byId.values()], complete };
+  }
+
+  /** Asks YouTube's own app to open a page without reloading (like clicking one of its links). */
+  function navigate(url, browseId) {
+    const app = document.querySelector('ytd-app');
+    if (!app || typeof url !== 'string' || !url.startsWith('/')) return;
+    const endpoint = {
+      commandMetadata: { webCommandMetadata: { url, webPageType: url.startsWith('/feed/') ? 'WEB_PAGE_TYPE_BROWSE' : 'WEB_PAGE_TYPE_CHANNEL', rootVe: url.startsWith('/feed/') ? 96368 : 3611 } },
+      browseEndpoint: { browseId: String(browseId || '') }
+    };
+    app.dispatchEvent(new CustomEvent('yt-navigate', { bubbles: true, composed: true, detail: { endpoint } }));
+  }
+
+  window.addEventListener('message', async (ev) => {
+    const m = ev.data;
+    if (ev.source !== window || !m || m.yso !== 'to-page') return;
+    if (m.type === 'navigate') { try { navigate(m.url, m.browseId); } catch (e) { /* the content script falls back to a normal page load */ } return; }
+    if (m.type !== 'subs') return;
+    let reply;
+    try { reply = await readSubscriptions(); } catch (e) { reply = { ok: false, error: String(e && e.message || e) }; }
+    window.postMessage(Object.assign({ yso: 'from-page', type: 'subs', req: m.req }, reply), location.origin);
+  });
+})();

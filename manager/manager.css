@@ -1,0 +1,38 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f9f9f9; --card: #fff; --fg: #0f0f0f; --fg2: #606060; --line: rgba(0,0,0,0.1);
+  --hover: rgba(0,0,0,0.05); --sel: rgba(0,0,0,0.1); --accent: #065fd4; --red: #ff0033;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0f0f0f; --card: #181818; --fg: #f1f1f1; --fg2: #aaa; --line: rgba(255,255,255,0.12);
+    --hover: rgba(255,255,255,0.08); --sel: rgba(255,255,255,0.14); --accent: #3ea6ff; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 Roboto, "Segoe UI", Arial, sans-serif; }
+header { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;
+  padding: 16px 24px; border-bottom: 1px solid var(--line); background: var(--card); position: sticky; top: 0; z-index: 2; }
+.brand { display: flex; gap: 12px; align-items: center; }
+h1 { font-size: 20px; margin: 0; }
+h2 { font-size: 16px; margin: 0 0 8px; }
+.muted { color: var(--fg2); margin: 2px 0 0; }
+.small { font-size: 12px; }
+.tools { display: flex; gap: 8px; flex-wrap: wrap; }
+button, .button { font: inherit; color: var(--fg); background: var(--hover); border: 1px solid var(--line);
+  border-radius: 18px; padding: 7px 14px; cursor: pointer; display: inline-block; }
+button:hover, .button:hover { background: var(--sel); }
+button.primary { background: var(--fg); color: var(--bg); border-color: transparent; }
+button:disabled { opacity: 0.6; cursor: default; }
+main { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; padding: 24px; max-width: 1200px; margin: 0 auto; }
+@media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+.panel, .help { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+.help ul { padding-left: 18px; margin: 0; }
+.help li { margin-bottom: 8px; }
+.bar { display: flex; gap: 8px; margin-bottom: 12px; }
+.bar input { flex: 1; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 18px; padding: 8px 14px; }
+.selection { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 8px 12px; margin-bottom: 8px; border-radius: 8px; background: var(--hover); }
+.selection select { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; margin-left: 4px; }
+.tree-wrap { max-height: calc(100vh - 230px); overflow-y: auto; }
+.tree-wrap .yso-tree { --yso-fg: var(--fg); --yso-fg2: var(--fg2); --yso-hover: var(--hover); --yso-active: var(--sel); --yso-accent: var(--accent); }
+#toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #212121; color: #fff;
+  padding: 10px 16px; border-radius: 8px; opacity: 0; transition: opacity 0.2s; pointer-events: none; max-width: 90vw; }
+#toast.show { opacity: 1; }
