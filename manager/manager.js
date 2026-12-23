@@ -7,21 +7,46 @@
 
   let model = { tree: T.emptyState(), channels: {}, subs: { ids: [], complete: false, at: 0 }, syncInfo: null };
 
-  function toast(text) {
+  function toast(text, undo) {
     const t = $('toast');
-    t.textContent = text;
+    t.textContent = '';
+    t.append(document.createTextNode(text));
+    if (undo) t.append(V.el('button', { type: 'button', onclick: () => { t.classList.remove('show'); undo(); } }, 'Undo'));
     t.classList.add('show');
     clearTimeout(toast.timer);
-    toast.timer = setTimeout(() => t.classList.remove('show'), 4000);
+    toast.timer = setTimeout(() => t.classList.remove('show'), undo ? 7000 : 4000);
   }
 
-  async function change(fn) {
-    const tree = structuredClone(model.tree);
+  async function change(fn, label) {
+    const before = model.tree;
+    const tree = structuredClone(before);
     if (fn(tree) === false) return;
     model.tree = tree;
     draw();
     await S.saveTree(tree);
+    if (label) toast(label, () => change((t) => {
+      const old = structuredClone(before);
+      for (const k of Object.keys(t)) delete t[k];
+      Object.assign(t, old, { at: Date.now() });
+    }));
   }
+
+  // Ctrl+Z (Cmd+Z on a Mac) undoes the last move or delete, while you're not typing in a box.
+  const undoStack = [];
+  const changeWithHistory = (fn, label) => {
+    if (label) undoStack.push(model.tree);
+    if (undoStack.length > 30) undoStack.shift();
+    return change(fn, label);
+  };
+  document.addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'z' || e.shiftKey) return;
+    if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    const prev = undoStack.pop();
+    if (!prev) return;
+    e.preventDefault();
+    change((t) => { const old = structuredClone(prev); for (const k of Object.keys(t)) delete t[k]; Object.assign(t, old, { at: Date.now() }); });
+    toast('Undone.');
+  });
 
   function ago(ms) {
     if (!ms) return 'never';
@@ -43,7 +68,7 @@
   const view = V.create($('tree'), {
     compact: false,
     clickOpensChannel: false,
-    change,
+    change: changeWithHistory,
     openChannel(id, newTab) {
       const c = model.channels[id];
       const url = 'https://www.youtube.com/' + (c && c.h ? c.h : 'channel/' + id);
@@ -104,8 +129,8 @@
     const dest = e.target.value;
     if (!dest) return;
     const ids = view.selected();
-    change((t) => T.moveChannels(t, ids, dest, null)).then(() => view.clearSelection());
-    toast('Moved ' + ids.length + (ids.length === 1 ? ' channel.' : ' channels.'));
+    const where = dest === T.UNGROUPED ? 'Ungrouped' : '"' + model.tree.folders[dest].name + '"';
+    changeWithHistory((t) => T.moveChannels(t, ids, dest, null), 'Moved ' + ids.length + (ids.length === 1 ? ' channel' : ' channels') + ' to ' + where).then(() => view.clearSelection());
   });
 
   $('refresh').addEventListener('click', async () => {

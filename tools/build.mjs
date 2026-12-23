@@ -36,7 +36,7 @@ const TARGETS = {
   // Firefox 140 or later. Firefox runs the background as a page, not a service worker.
   firefox: (m) => {
     delete m.minimum_chrome_version;
-    m.background = { scripts: ['background.js'] };
+    m.background = { scripts: ['lib/tree.js', 'lib/ytparse.js', 'lib/store.js', 'background.js'] };
     m.browser_specific_settings = {
       gecko: {
         id: NAME + '@nowblank',

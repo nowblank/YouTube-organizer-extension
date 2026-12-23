@@ -20,7 +20,7 @@
   const UNG = T.UNGROUPED;
   const REFRESH_EVERY = 6 * 60 * 60 * 1000;
 
-  let model = { tree: T.emptyState(), channels: {}, subs: { ids: [], complete: false, at: 0 }, filter: '' };
+  let model = { tree: T.emptyState(), channels: {}, subs: { ids: [], complete: false, at: 0 }, filter: '', ui: { sidebarOpen: true } };
   let resolver = P.makeResolver({});
   let sidebar = null;   // { host, view }
   let bar = null;       // { host, select, info, clear }
@@ -31,8 +31,9 @@
   async function reload() {
     try {
       const got = await S.load();
-      model = { tree: got.tree, channels: got.channels, subs: got.subs, filter: got.filter };
+      model = { tree: got.tree, channels: got.channels, subs: got.subs, filter: got.filter, ui: got.ui };
       resolver = P.makeResolver(model.channels);
+      resolverVersion++;
       refreshViews();
     } catch (e) {
       // The extension was updated or removed while this tab was open: stop quietly.
@@ -40,17 +41,27 @@
     }
   }
 
-  async function change(fn) {
-    const tree = structuredClone(model.tree);
+  async function change(fn, label) {
+    const before = model.tree;
+    const tree = structuredClone(before);
     const result = fn(tree);
     if (result === false) return;
     model.tree = tree;
     refreshViews();
     await S.saveTree(tree);
+    if (label) notify(label, () => change((t) => {
+      // Undo: put the tree back as it was, as a new change so it syncs like any other.
+      const old = structuredClone(before);
+      for (const k of Object.keys(t)) delete t[k];
+      Object.assign(t, old, { at: Date.now() });
+    }));
   }
 
   function refreshViews() {
-    if (sidebar) sidebar.view.update({ tree: model.tree, channels: model.channels, subs: model.subs, activeFolder: onSubsFeed() ? model.filter : '' });
+    if (sidebar) {
+      sidebar.view.update({ tree: model.tree, channels: model.channels, subs: model.subs, activeFolder: onSubsFeed() ? model.filter : '' });
+      sidebar.setOpen(model.ui.sidebarOpen !== false);
+    }
     if (bar) fillBar();
     applyFilter();
   }
@@ -86,6 +97,7 @@
         model.channels = saved.channels;
         model.subs = saved.subs;
         resolver = P.makeResolver(model.channels);
+      resolverVersion++;
         refreshViews();
         return { ok: true, count: res.channels.length, complete: res.complete };
       }
@@ -131,29 +143,45 @@
 
   let toastHost = null;
   let toastTimer = null;
-  function notify(text) {
+  /** A short message at the bottom of the page, with an Undo button when `undo` is given. */
+  function notify(text, undo) {
     if (!toastHost || !toastHost.isConnected) {
       toastHost = document.createElement('div');
       toastHost.id = 'yso-toast';
+      toastHost.setAttribute('role', 'status');
       document.documentElement.append(toastHost);
     }
-    toastHost.textContent = text;
+    toastHost.textContent = '';
+    toastHost.append(document.createTextNode(text));
+    if (undo) {
+      const b = document.createElement('button');
+      b.textContent = 'Undo';
+      b.addEventListener('click', () => { toastHost.classList.remove('show'); undo(); });
+      toastHost.append(b);
+    }
     toastHost.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toastHost.classList.remove('show'), 4500);
+    toastTimer = setTimeout(() => toastHost.classList.remove('show'), undo ? 7000 : 4500);
   }
 
   // --- Links dragged onto a folder ------------------------------------------------
 
-  async function resolveDrop(raw) {
-    const key = P.channelFromUrl(raw);
-    if (!key) {
-      notify('Drag a channel\'s name or picture onto a folder. That link is not a channel.');
+  async function resolveDrop(drop) {
+    if (typeof drop === 'string') drop = { url: drop };
+    const keys = [];
+    if (drop.key) keys.push(drop.key);
+    keys.push(...P.keysFromDrop(drop.url || '', drop.html || ''));
+    if (!keys.length) {
+      notify('Drag a video, or a channel\'s name or picture, onto a folder. That is not a channel.');
       return '';
     }
     const find = () => {
-      const id = resolver(key);
-      return id && (model.subs.ids || []).includes(id) ? id : '';
+      const subs = model.subs.ids || [];
+      for (const k of keys) {
+        const id = resolver(k);
+        if (id && subs.includes(id)) return id;
+      }
+      return '';
     };
     let id = find();
     if (!id) {
@@ -166,6 +194,85 @@
       return '';
     }
     return id;
+  }
+
+  // --- Which channel a piece of YouTube's page belongs to ---------------------------
+
+  // Things on YouTube's pages that belong to one channel: video cards, the channel under a video,
+  // a channel page's header, search results for channels.
+  const CARD_SEL = [
+    'ytd-rich-item-renderer', 'ytd-video-renderer', 'ytd-grid-video-renderer', 'ytd-compact-video-renderer',
+    'ytd-playlist-video-renderer', 'ytd-playlist-panel-video-renderer', 'ytd-channel-renderer', 'ytd-grid-channel-renderer',
+    'yt-lockup-view-model', 'ytd-reel-item-renderer', 'ytd-video-owner-renderer', 'ytd-watch-metadata',
+    'ytd-c4-tabbed-header-renderer', 'yt-page-header-renderer', 'ytd-guide-entry-renderer'
+  ].join(', ');
+
+  function linkKey(a) {
+    return a && a.getAttribute ? P.channelFromUrl(a.getAttribute('href')) : null;
+  }
+
+  /** The channel of whatever was dragged or right-clicked, as a key for the resolver, or null. */
+  function channelKeyNear(node) {
+    let el = node && node.nodeType === 1 ? node : node && node.parentElement;
+    if (!el || (sidebar && sidebar.host.contains(el))) return null;
+    const a = el.closest('a[href]');
+    const direct = linkKey(a);
+    if (direct) return direct;
+    const card = el.closest(CARD_SEL);
+    if (card) {
+      for (const l of card.querySelectorAll(LINK_SEL)) { const k = linkKey(l); if (k) return k; }
+      const name = card.querySelector(NAME_SEL);
+      if (name && name.textContent.trim()) return { name: name.textContent.trim() };
+    }
+    // A channel's own page: the page itself says whose it is.
+    if (el.closest('ytd-browse[page-subtype="channels"], #channel-header, yt-page-header-renderer')) return P.channelFromUrl(location.href);
+    return null;
+  }
+
+  let lastContextKey = null;
+
+  function watchPage() {
+    // Dragging a video card (its picture, title, anything on it) carries the card's channel.
+    document.addEventListener('dragstart', (e) => {
+      if (!e.dataTransfer) return;
+      const key = channelKeyNear(e.target);
+      if (key) { try { e.dataTransfer.setData('application/x-yso-channel', JSON.stringify(key)); } catch (err) { /* read-only in some browsers */ } }
+    }, true);
+    // For "Move channel to folder" in the right-click menu.
+    document.addEventListener('contextmenu', (e) => { lastContextKey = channelKeyNear(e.target); }, true);
+    // Subscribing or unsubscribing: read the list again shortly after, so Ungrouped is up to date.
+    let soon = null;
+    document.addEventListener('click', (e) => {
+      const target = e.target && e.target.closest ? e.target : null;
+      if (!target) return;
+      const sub = target.closest('ytd-subscribe-button-renderer, yt-subscribe-button-view-model, #subscribe-button');
+      const btn = target.closest('button, [role="button"], tp-yt-paper-item, yt-list-item-view-model');
+      const unsub = btn && /unsubscribe/i.test(btn.textContent || '');
+      if (!sub && !unsub) return;
+      clearTimeout(soon);
+      soon = setTimeout(() => refreshSubs(), 4000);
+    }, true);
+  }
+
+  /** Moves a channel into a folder from the right-click menu (the background asks). */
+  async function moveFromMenu(key, folderId) {
+    key = key || lastContextKey;
+    if (!key) {
+      notify('Right-click a video, or a channel\'s name or picture, to move that channel.');
+      return { ok: false, error: 'no-channel' };
+    }
+    let id = '';
+    const look = () => { const r = resolver(key); return r && (model.subs.ids || []).includes(r) ? r : ''; };
+    id = look();
+    if (!id) { await refreshSubs(); id = look(); }
+    if (!id) {
+      notify('That channel is not one of your subscriptions. Subscribe to it first.');
+      return { ok: false, error: 'not-subscribed' };
+    }
+    const where = folderId && model.tree.folders[folderId] ? '"' + model.tree.folders[folderId].name + '"' : 'Ungrouped';
+    const name = (model.channels[id] && model.channels[id].t) || 'the channel';
+    await change((t) => T.moveChannel(t, id, folderId, null), 'Moved "' + name + '" to ' + where);
+    return { ok: true, id };
   }
 
   // --- The sidebar ----------------------------------------------------------------
@@ -184,7 +291,13 @@
     shadow.append(cssLink('ui/tree-view.css'), cssLink('content/sidebar.css'));
     const { el, icon } = V;
     const wrap = el('div', { class: 'yso-side' });
+    const toggle = el('button', { class: 'hbtn arrow', 'aria-label': 'Show or hide your folders', title: 'Show or hide your folders', onclick: () => {
+      model.ui = Object.assign({}, model.ui, { sidebarOpen: model.ui.sidebarOpen === false });
+      S.saveUi(model.ui);
+      refreshViews();
+    } }, '\u25B8');
     const head = el('div', { class: 'head' },
+      toggle,
       el('span', { class: 'title', text: 'Folders' }),
       el('button', { class: 'hbtn', title: 'Read my subscriptions again', 'aria-label': 'Read my subscriptions again', onclick: async () => {
         notify('Reading your subscriptions\u2026');
@@ -204,9 +317,15 @@
       openChannel,
       resolveDrop,
       notify,
+      ungroupedLimit: 25,
       emptyHint: 'Reading your subscriptions\u2026'
     });
-    return { host, view };
+    const setOpen = (open) => {
+      toggle.classList.toggle('open', open);
+      toggle.setAttribute('aria-expanded', String(open));
+      body.hidden = !open;
+    };
+    return { host, view, setOpen };
   }
 
   function placeSidebar() {
@@ -276,15 +395,31 @@
   const LINK_SEL = 'a[href^="/@"], a[href^="/channel/"], a[href^="/c/"], a[href^="/user/"], a[href*="youtube.com/@"], a[href*="youtube.com/channel/"]';
   const NAME_SEL = 'ytd-channel-name #text, #channel-name #text, .ytd-channel-name a';
 
-  /** The channel id of one video in the feed, or ''. */
+  /**
+   * The channel id of one video in the feed, or ''. YouTube reuses these elements for other
+   * videos as you scroll, so the answer is kept only while the item's first link stays the same.
+   */
+  let resolverVersion = 0;
   function channelOfItem(item) {
+    const first = item.querySelector('a[href]');
+    const sig = (first ? first.getAttribute('href') : '') + '|' + resolverVersion;
+    if (item.__ysoSig === sig) return item.__ysoId;
+    let id = '';
     for (const a of item.querySelectorAll(LINK_SEL)) {
-      const id = resolver(P.channelFromUrl(a.getAttribute('href')));
-      if (id) return id;
+      id = resolver(P.channelFromUrl(a.getAttribute('href')));
+      if (id) break;
     }
-    const name = item.querySelector(NAME_SEL);
-    if (name) return resolver({ name: name.textContent });
-    return '';
+    if (!id) {
+      const name = item.querySelector(NAME_SEL);
+      if (name) id = resolver({ name: name.textContent });
+    }
+    if (!id) {
+      const img = item.querySelector('img[src*="yt3."]');
+      if (img) id = resolver({ avatar: P.avatarKey(img.getAttribute('src')) });
+    }
+    item.__ysoSig = sig;
+    item.__ysoId = id;
+    return id;
   }
 
   function allowedSet() {
@@ -334,25 +469,28 @@
   }
 
   function start() {
+    watchPage();
     observer.observe(document.documentElement, { childList: true, subtree: true });
     document.addEventListener('yt-navigate-finish', () => { schedule(); refreshViews(); });
     S.onChange(() => reload());
     B.runtime.onMessage.addListener((msg, sender, respond) => {
       if (msg && msg.type === 'yso-refresh') { refreshSubs().then(respond); return true; }
       if (msg && msg.type === 'yso-ping') { respond({ ok: true }); return false; }
+      if (msg && msg.type === 'yso-move-from-menu') { moveFromMenu(msg.key, msg.folder).then(respond); return true; }
       return false;
     });
     reload().then(() => {
       schedule();
       const age = Date.now() - (model.subs.at || 0);
       if (age > REFRESH_EVERY || !(model.subs.ids || []).length || location.pathname === '/feed/channels') {
-        setTimeout(() => refreshSubs(), 2500);
+        // Skip it if the list was read meanwhile (for example by the organizer page).
+        setTimeout(() => { if (Date.now() - (model.subs.at || 0) > 60000) refreshSubs(); }, 2500);
       }
     });
   }
 
   // For the automated tests.
-  window.__ysoTest = { refreshSubs, applyFilter, reload, resolveDrop, model: () => model, change };
+  window.__ysoTest = { refreshSubs, applyFilter, reload, resolveDrop, moveFromMenu, model: () => model, change };
 
   start();
 })();

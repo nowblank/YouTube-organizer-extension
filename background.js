@@ -4,8 +4,13 @@
  * Opens the organizer page, and reads your subscriptions again when the organizer page or the
  * toolbar window asks: it uses an open YouTube tab, or opens YouTube's "All subscriptions" page
  * in a background tab for a moment and closes it again.
+ *
+ * Also keeps the right-click menu "Move channel to folder" on YouTube up to date with your folders.
  */
+// Chrome runs this as a service worker and loads the shared code here; Firefox loads it from the manifest.
+if (typeof importScripts === 'function' && !globalThis.YSOTree) importScripts('lib/tree.js', 'lib/ytparse.js', 'lib/store.js');
 const B = globalThis.browser && globalThis.browser.runtime ? globalThis.browser : globalThis.chrome;
+const T = globalThis.YSOTree, P = globalThis.YSOParse, S = globalThis.YSOStore;
 const MANAGER = 'manager/manager.html';
 const YT = 'https://www.youtube.com/*';
 
@@ -65,6 +70,60 @@ B.runtime.onMessage.addListener((msg, sender, respond) => {
   return false;
 });
 
+// --- Right-click menu: "Move channel to folder" -------------------------------------
+
+const MENU = B.contextMenus || B.menus;
+const ROOT = 'yso-root';
+const TO = 'yso-to:';
+
+let building = null;
+async function buildMenus() {
+  if (!MENU) return;
+  const run = async () => {
+    await MENU.removeAll();
+    const { tree } = await S.load();
+    const base = { contexts: ['link', 'image', 'page'], documentUrlPatterns: ['https://www.youtube.com/*'] };
+    MENU.create(Object.assign({ id: ROOT, title: 'Move channel to folder' }, base));
+    MENU.create(Object.assign({ id: TO + T.UNGROUPED, parentId: ROOT, title: 'Ungrouped' }, base));
+    if (tree.top.length) MENU.create(Object.assign({ id: 'yso-sep', parentId: ROOT, type: 'separator' }, base));
+    const add = (fid, parent) => {
+      const f = tree.folders[fid];
+      if (!f) return;
+      const title = f.name.replace(/&/g, '&&');
+      if (!f.kids.length) { MENU.create(Object.assign({ id: TO + fid, parentId: parent, title }, base)); return; }
+      // A folder with sub folders opens a sub menu; its first entry puts the channel in the folder itself.
+      MENU.create(Object.assign({ id: 'yso-f:' + fid, parentId: parent, title }, base));
+      MENU.create(Object.assign({ id: TO + fid, parentId: 'yso-f:' + fid, title: 'Into "' + title + '"' }, base));
+      for (const k of f.kids) add(k, 'yso-f:' + fid);
+    };
+    for (const fid of tree.top) add(fid, ROOT);
+  };
+  building = (building || Promise.resolve()).then(run, run).catch(() => {});
+  return building;
+}
+
+let menuTimer = null;
+B.storage.onChanged.addListener((changes, area) => {
+  if ((area === 'local' && changes[S.K.tree]) || area === 'sync') {
+    clearTimeout(menuTimer);
+    menuTimer = setTimeout(buildMenus, 500);
+  }
+});
+
+if (MENU) {
+  MENU.onClicked.addListener(async (info, tab) => {
+    const id = String(info.menuItemId || '');
+    if (!id.startsWith(TO) || !tab || tab.id == null) return;
+    const folder = id.slice(TO.length);
+    // A link to a channel says which; anything else (a video, a picture) is asked of the page,
+    // which knows the card that was right-clicked.
+    const key = P.channelFromUrl(info.linkUrl || '') || null;
+    await ask(tab.id, { type: 'yso-move-from-menu', key, folder: folder === T.UNGROUPED ? null : folder });
+  });
+}
+
 B.runtime.onInstalled.addListener((details) => {
+  buildMenus();
   if (details && details.reason === 'install') openManager();
 });
+if (B.runtime.onStartup) B.runtime.onStartup.addListener(buildMenus);

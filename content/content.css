@@ -8,3 +8,9 @@
   transition: opacity 0.2s ease, transform 0.2s ease;
 }
 #yso-toast.show { opacity: 1; transform: translate(-50%, 0); }
+#yso-toast { display: flex; align-items: center; gap: 16px; }
+#yso-toast button {
+  font: 500 14px/1 Roboto, Arial, sans-serif; color: #3ea6ff; background: none; border: 0; padding: 4px 2px;
+  cursor: pointer; pointer-events: auto; text-transform: none;
+}
+#yso-toast.show { pointer-events: auto; }
