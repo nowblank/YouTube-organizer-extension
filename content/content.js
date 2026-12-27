@@ -1,8 +1,10 @@
 /*
  * YouTube Subscription Organizer - what you see on YouTube.
  *
- *  - "Folders" in YouTube's left sidebar: your folders and sub folders with their channels,
- *    with drag and drop (also of channel names and pictures from anywhere on the page).
+ *  - Your groups inside YouTube's own Subscriptions list in the left sidebar: folders and sub
+ *    folders with their channels in place of YouTube's flat list, with YouTube's dot for new
+ *    videos and its live badge, and drag and drop (also of channel names and pictures from
+ *    anywhere on the page). If that list can't be found or used, a "Folders" section of its own.
  *  - A folder picker above the Subscriptions feed that shows only that folder's videos
  *    (a folder includes its sub folders).
  *  - The full organizer as a panel on the page (the folder button in YouTube's top bar), so
@@ -37,6 +39,9 @@
   let panel = null;     // { host, org } the organizer on the page
   let topBtn = null;    // the folder button in YouTube's top bar
   let refreshing = null;
+  let guideState = {};  // channel id -> { n: new videos, l: live }, from YouTube's own sidebar list
+  let inSubs = null;    // YouTube's Subscriptions section, when the groups are shown inside it
+  let inSubsFailed = false;
 
   // --- Loading and saving --------------------------------------------------------
 
@@ -71,8 +76,14 @@
 
   function refreshViews() {
     if (sidebar) {
-      sidebar.view.update({ tree: model.tree, channels: model.channels, subs: model.subs, activeFolder: onSubsFeed() ? model.filter : '' });
-      sidebar.setOpen(model.ui.sidebarOpen !== false);
+      try {
+        sidebar.view.update({ tree: model.tree, channels: model.channels, subs: model.subs, activeFolder: onSubsFeed() ? model.filter : '' });
+        sidebar.setOpen(model.ui.sidebarOpen !== false);
+      } catch (e) {
+        // Never leave you without your subscriptions: give YouTube's own list back.
+        if (inSubs) { inSubsFailed = true; leaveSubs(); placeSidebar(); }
+      }
+      hideYouTubeRows();
     }
     if (bar) fillBar();
     if (panel && panel.host.isConnected && !panel.host.hidden) panel.org.update();
@@ -304,6 +315,7 @@
     shadow.append(cssLink('ui/tree-view.css'), cssLink('content/sidebar.css'));
     const { el, icon } = V;
     const wrap = el('div', { class: 'yso-side' });
+    const title = el('span', { class: 'title', text: 'Folders' });
     const toggle = el('button', { class: 'hbtn arrow', 'aria-label': 'Show or hide your folders', title: 'Show or hide your folders', onclick: () => {
       model.ui = Object.assign({}, model.ui, { sidebarOpen: model.ui.sidebarOpen === false });
       S.saveUi(model.ui);
@@ -311,7 +323,7 @@
     } }, '\u25B8');
     const head = el('div', { class: 'head' },
       toggle,
-      el('span', { class: 'title', text: 'Folders' }),
+      title,
       el('button', { class: 'hbtn', title: 'Read my subscriptions again', 'aria-label': 'Read my subscriptions again', onclick: async () => {
         notify('Reading your subscriptions\u2026');
         const r = await refreshSubs();
@@ -320,7 +332,12 @@
       el('button', { class: 'hbtn', title: 'Open the organizer here (search, many at once, auto-sort)', 'aria-label': 'Open the organizer', onclick: () => togglePanel(true) }, icon('open'))
     );
     const body = el('div', { class: 'body' });
-    wrap.append(head, body);
+    const all = el('a', { class: 'all', href: '/feed/channels', text: 'All subscriptions', onclick: (e) => {
+      if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      e.preventDefault();
+      go('/feed/channels', 'FEchannels');
+    } });
+    wrap.append(head, body, all);
     shadow.append(wrap);
     const view = V.create(body, {
       compact: true,
@@ -331,14 +348,82 @@
       resolveDrop,
       notify,
       ungroupedLimit: 25,
+      channelBadge: (id) => guideState[id],
       emptyHint: 'Reading your subscriptions\u2026'
     });
     const setOpen = (open) => {
       toggle.classList.toggle('open', open);
       toggle.setAttribute('aria-expanded', String(open));
       body.hidden = !open;
+      all.hidden = !open || !wrap.classList.contains('in-subs');
     };
-    return { host, view, setOpen };
+    // Inside YouTube's Subscriptions list, or a section of its own.
+    const setInSubs = (yes) => {
+      wrap.classList.toggle('in-subs', yes);
+      title.textContent = yes ? 'Your groups' : 'Folders';
+      const t = yes ? 'Show your groups, or YouTube\'s own list' : 'Show or hide your folders';
+      toggle.title = t;
+      toggle.setAttribute('aria-label', t);
+      all.hidden = !yes || body.hidden;
+    };
+    return { host, view, setOpen, setInSubs };
+  }
+
+  const CHANNEL_HREF = /^\/(@|channel\/|c\/|user\/)/;
+  const ROW_SEL = 'ytd-guide-entry-renderer, ytd-guide-collapsible-entry-renderer';
+
+  /** Which subscribed channel a row of YouTube's sidebar list is, or ''. */
+  function rowChannel(row) {
+    const marked = row.getAttribute('data-yso-id');
+    if (marked) return marked;
+    const a = row.querySelector('a[href]');
+    const key = a && CHANNEL_HREF.test(a.getAttribute('href') || '') ? linkKey(a) : null;
+    return key ? resolver(key) || '' : '';
+  }
+
+  /** YouTube's own Subscriptions section in the sidebar, or null. */
+  function findSubsSection(sections) {
+    const marked = sections.querySelector('ytd-guide-section-renderer[data-yso-subs]');
+    if (marked) return marked;
+    // Without the mark (YouTube changed its page data): the section whose channel rows are your
+    // subscriptions, and not, say, "Explore" with YouTube's own Music or Gaming channels.
+    const mine = new Set(model.subs.ids || []);
+    let best = null, bestHits = 0;
+    for (const sec of sections.querySelectorAll(':scope > ytd-guide-section-renderer')) {
+      let links = 0, hits = 0;
+      for (const row of sec.querySelectorAll('ytd-guide-entry-renderer')) {
+        if (sidebar && sidebar.host.contains(row)) continue;
+        const a = row.querySelector('a[href]');
+        if (!a || !CHANNEL_HREF.test(a.getAttribute('href') || '')) continue;
+        links++;
+        if (mine.has(rowChannel(row))) hits++;
+      }
+      if (hits >= Math.min(2, mine.size) && hits * 2 >= links && hits > bestHits) { best = sec; bestHits = hits; }
+    }
+    return best;
+  }
+
+  /** Hides YouTube's flat list of channels while your groups are shown in its place. */
+  function hideYouTubeRows() {
+    const grouped = inSubs && inSubs.isConnected && model.ui.sidebarOpen !== false;
+    if (grouped) {
+      for (const row of inSubs.querySelectorAll(ROW_SEL)) {
+        if (sidebar.host.contains(row) || row.parentElement.closest('ytd-guide-collapsible-entry-renderer')) continue;
+        // "Show more" holds the rest of the channels: your groups already list them all.
+        const hide = row.matches('ytd-guide-collapsible-entry-renderer') || !!rowChannel(row);
+        if (hide && !row.hasAttribute('data-yso-grouped')) row.setAttribute('data-yso-grouped', '');
+        if (!hide && row.hasAttribute('data-yso-grouped')) row.removeAttribute('data-yso-grouped');
+      }
+    }
+    for (const row of document.querySelectorAll('[data-yso-grouped]')) {
+      if (!grouped || !inSubs.contains(row)) row.removeAttribute('data-yso-grouped');
+    }
+  }
+
+  function leaveSubs() {
+    inSubs = null;
+    for (const row of document.querySelectorAll('[data-yso-grouped]')) row.removeAttribute('data-yso-grouped');
+    if (sidebar) sidebar.setInSubs(false);
   }
 
   function placeSidebar() {
@@ -346,6 +431,18 @@
     const sections = document.querySelector('ytd-app ytd-guide-renderer #sections, ytd-app #guide-content #sections, tp-yt-app-drawer #sections');
     if (!sections) return;
     if (!sidebar) sidebar = buildSidebar();
+    const subs = !inSubsFailed && (model.subs.ids || []).length ? findSubsSection(sections) : null;
+    if (subs) {
+      // In YouTube's Subscriptions list: under its title, in place of its rows.
+      const items = subs.querySelector(':scope > #items, #items');
+      const parent = items ? items.parentNode : subs;
+      const moved = sidebar.host.parentNode !== parent || (items ? sidebar.host.nextSibling !== items : false);
+      if (moved) parent.insertBefore(sidebar.host, items || null);
+      if (inSubs !== subs) { inSubs = subs; sidebar.setInSubs(true); }
+      if (moved) refreshViews(); else hideYouTubeRows();
+      return;
+    }
+    if (inSubs) leaveSubs();
     if (sidebar.host.parentNode === sections) return;
     const first = sections.querySelector(':scope > ytd-guide-section-renderer');
     if (first && first.nextSibling) sections.insertBefore(sidebar.host, first.nextSibling);
@@ -557,15 +654,28 @@
   const observer = new MutationObserver(schedule);
   function stopAll() {
     observer.disconnect();
+    // A newer copy has taken over this tab: its marks on YouTube's page are not ours to clear.
+    const replaced = window.__ysoContent !== alive;
     if (sidebar) sidebar.host.remove();
     if (bar) bar.host.remove();
     if (panel) panel.host.remove();
     if (topBtn) topBtn.host.remove();
+    if (replaced) return;
     document.querySelectorAll('[data-yso-hidden]').forEach((n) => n.removeAttribute('data-yso-hidden'));
+    document.querySelectorAll('[data-yso-grouped]').forEach((n) => n.removeAttribute('data-yso-grouped'));
   }
 
   function start() {
     watchPage();
+    // What YouTube's own sidebar list shows: a dot for new videos, a live badge.
+    window.addEventListener('message', (ev) => {
+      const m = ev.data;
+      if (ev.source !== window || !m || m.yso !== 'from-page' || m.type !== 'guide-state') return;
+      guideState = m.state && typeof m.state === 'object' ? m.state : {};
+      schedule();
+      if (sidebar) refreshViews();
+    });
+    window.postMessage({ yso: 'to-page', type: 'guide-state' }, location.origin);
     observer.observe(document.documentElement, { childList: true, subtree: true });
     document.addEventListener('yt-navigate-finish', () => { schedule(); refreshViews(); });
     S.onChange(() => reload());
@@ -588,7 +698,7 @@
   }
 
   // For the automated tests.
-  window.__ysoTest = { refreshSubs, applyFilter, reload, resolveDrop, moveFromMenu, togglePanel, fetchAbout, panel: () => panel, model: () => model, change };
+  window.__ysoTest = { guideState: () => guideState, inSubs: () => inSubs, refreshSubs, applyFilter, reload, resolveDrop, moveFromMenu, togglePanel, fetchAbout, panel: () => panel, model: () => model, change };
 
   start();
 })();

@@ -85,3 +85,10 @@
 .yso-tree .row.drop-after::after { bottom: -1px; }
 .yso-tree .row.more { cursor: default; }
 .yso-tree .row.more:hover { background: none; }
+
+/* YouTube's own signs, as in its Subscriptions list. */
+.yso-tree .dot { width: 4px; height: 4px; border-radius: 50%; background: #3ea6ff; flex: none; margin: 0 6px; }
+.yso-tree .live {
+  flex: none; font-size: 10px; font-weight: 600; letter-spacing: 0.3px; line-height: 1;
+  color: #fff; background: #cc0000; border-radius: 2px; padding: 2px 4px; margin-left: 4px;
+}

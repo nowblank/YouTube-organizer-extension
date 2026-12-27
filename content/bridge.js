@@ -14,7 +14,7 @@
   'use strict';
   // A newer copy (after an update) adds what older ones can't do; an older copy left in the page
   // still answers what it knows, which does no harm.
-  const BRIDGE = 3;
+  const BRIDGE = 4;
   if (window.__ysoBridge === BRIDGE) return;
   window.__ysoBridge = BRIDGE;
 
@@ -137,9 +137,77 @@
     app.dispatchEvent(new CustomEvent('yt-navigate', { bubbles: true, composed: true, detail: { endpoint } }));
   }
 
+  // --- YouTube's own Subscriptions list in the left sidebar -------------------------------
+  //
+  // The extension shows your groups inside that list. Only this side can see what YouTube's
+  // rows hold (a dot for new videos, a live badge), so it marks the list for content.js
+  // (data-yso-subs) and tells it which channels have something new or are live.
+
+  /** The guide entries in a section's data, also those behind "Show more". */
+  function guideEntries(data, out) {
+    if (!data || typeof data !== 'object') return out;
+    if (Array.isArray(data)) { for (const x of data) guideEntries(x, out); return out; }
+    for (const [k, v] of Object.entries(data)) {
+      if (k === 'guideEntryRenderer' && v && typeof v === 'object') out.push(v);
+      else if (v && typeof v === 'object') guideEntries(v, out);
+    }
+    return out;
+  }
+
+  function entryChannel(e) {
+    const ep = e && e.navigationEndpoint && e.navigationEndpoint.browseEndpoint;
+    const id = ep && ep.browseId;
+    return typeof id === 'string' && /^UC[\w-]{22}$/.test(id) ? id : '';
+  }
+
+  function isSubsSection(sec) {
+    const d = sec.data;
+    if (!d || typeof d !== 'object') return false;
+    const text = JSON.stringify(d.handlerDatas || '') + JSON.stringify(d.items ? d.items.map((i) => Object.keys(i || {})[0]) : '');
+    if (/SUBSCRIPTIONS/.test(text)) return true;
+    const entries = guideEntries(d.items || [], []);
+    return entries.some((e) => e.navigationEndpoint && e.navigationEndpoint.browseEndpoint && e.navigationEndpoint.browseEndpoint.browseId === 'FEchannels') &&
+      entries.filter(entryChannel).length >= 1;
+  }
+
+  let lastGuide = '';
+  function scanGuide() {
+    try {
+      const state = {};
+      let found = false;
+      for (const sec of document.querySelectorAll('ytd-guide-section-renderer')) {
+        if (!isSubsSection(sec)) { if (sec.hasAttribute('data-yso-subs')) sec.removeAttribute('data-yso-subs'); continue; }
+        found = true;
+        if (!sec.hasAttribute('data-yso-subs')) sec.setAttribute('data-yso-subs', '1');
+        for (const e of guideEntries(sec.data.items || [], [])) {
+          const id = entryChannel(e);
+          if (!id) continue;
+          state[id] = { n: /NEW_CONTENT/.test(String(e.presentationStyle || '')) ? 1 : 0, l: e.badges && e.badges.liveBroadcasting ? 1 : 0 };
+        }
+        // Each row too, so content.js can tell which channel a row is without reading its link.
+        for (const row of sec.querySelectorAll('ytd-guide-entry-renderer')) {
+          const id = entryChannel(row.data);
+          if (id && row.getAttribute('data-yso-id') !== id) row.setAttribute('data-yso-id', id);
+        }
+      }
+      const json = found ? JSON.stringify(state) : '';
+      if (json !== lastGuide) {
+        lastGuide = json;
+        window.postMessage({ yso: 'from-page', type: 'guide-state', found, state }, location.origin);
+      }
+    } catch (e) { /* YouTube changed its sidebar: content.js falls back to reading the links */ }
+  }
+  let guideTimer = null;
+  const queueScan = () => { if (!guideTimer) guideTimer = setTimeout(() => { guideTimer = null; scanGuide(); }, 300); };
+  new MutationObserver(queueScan).observe(document.documentElement, { childList: true, subtree: true });
+  document.addEventListener('yt-navigate-finish', queueScan);
+  setInterval(scanGuide, 30000); // new videos and live streams change without the list changing
+  queueScan();
+
   window.addEventListener('message', async (ev) => {
     const m = ev.data;
     if (ev.source !== window || !m || m.yso !== 'to-page') return;
+    if (m.type === 'guide-state') { lastGuide = ''; scanGuide(); return; }
     if (m.type === 'navigate') { try { navigate(m.url, m.browseId); } catch (e) { /* the content script falls back to a normal page load */ } return; }
     if (m.type !== 'subs' && m.type !== 'about') return;
     let reply;

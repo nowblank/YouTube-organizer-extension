@@ -32,6 +32,12 @@ folders as deep as you like, and drag and drop everywhere.
 
 ### New in 0.3
 
+- **Your groups in YouTube's own Subscriptions list:** the Subscriptions part of YouTube's left
+  sidebar shows your channels grouped, with arrows to open and close each group, in place of
+  YouTube's flat list. YouTube's dot for new videos and its live badge stay on each channel.
+  Any move, rename, new group or auto-sort shows there at once, with no reload. Fold
+  **Your groups** to see YouTube's own list again. If your subscriptions can't be read, YouTube's
+  list is left as it is and the groups get a **Folders** section of their own.
 - **The organizer works right on YouTube:** a folder button in YouTube's top bar (or
   Alt+Shift+O) opens the full organizer as a panel beside the page: search, new folders,
   many channels at once, backups and auto-sort. Every change shows at once in the panel, the

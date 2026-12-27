@@ -40,6 +40,17 @@
 .head { padding-left: 4px; }
 .body[hidden] { display: none; }
 
+/* Inside YouTube's own Subscriptions list, in place of its flat list of channels. */
+.yso-side.in-subs { padding: 0 0 4px; border-bottom: 0; }
+.yso-side.in-subs .title { font-size: 14px; font-weight: 500; color: var(--yt-spec-text-secondary, #606060); }
+.yso-side.in-subs .body { max-height: none; overflow: visible; }
+.all {
+  display: block; margin: 4px 0 0; padding: 8px 12px 8px 16px; border-radius: 10px;
+  color: var(--yt-spec-text-primary, #0f0f0f); text-decoration: none; font-size: 14px;
+}
+.all:hover { background: var(--yt-spec-badge-chip-background, rgba(0, 0, 0, 0.05)); }
+.all[hidden] { display: none; }
+
 /* The organizer on the page: a panel on the right, above YouTube. */
 .yso-panel {
   position: fixed; top: 56px; right: 0; bottom: 0; z-index: 2300;
