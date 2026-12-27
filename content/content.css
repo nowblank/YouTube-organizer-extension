@@ -14,3 +14,5 @@
   cursor: pointer; pointer-events: auto; text-transform: none;
 }
 #yso-toast.show { pointer-events: auto; }
+#yso-panel[hidden] { display: none !important; }
+#yso-topbtn { display: inline-flex; align-items: center; }

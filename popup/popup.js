@@ -15,7 +15,7 @@
       : 'Open YouTube signed in, and your subscriptions will be read.';
   }
 
-  $('manager').addEventListener('click', async () => { await B.runtime.sendMessage({ type: 'yso-open-manager' }); window.close(); });
+  $('manager').addEventListener('click', async () => { await B.runtime.sendMessage({ type: 'yso-open-organizer' }); window.close(); });
   $('feed').addEventListener('click', async () => { await B.tabs.create({ url: 'https://www.youtube.com/feed/subscriptions' }); window.close(); });
   $('refresh').addEventListener('click', async () => {
     const btn = $('refresh');

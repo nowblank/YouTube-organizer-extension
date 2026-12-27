@@ -39,3 +39,19 @@
 .hbtn.arrow.open { transform: rotate(90deg); }
 .head { padding-left: 4px; }
 .body[hidden] { display: none; }
+
+/* The organizer on the page: a panel on the right, above YouTube. */
+.yso-panel {
+  position: fixed; top: 56px; right: 0; bottom: 0; z-index: 2300;
+  width: min(520px, 100vw); padding: 16px 18px;
+  background: var(--yt-spec-base-background, #fff);
+  border-left: 1px solid var(--yt-spec-10-percent-layer, rgba(0, 0, 0, 0.1));
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.18);
+  overflow: hidden; display: flex; flex-direction: column;
+}
+.topbtn {
+  width: 40px; height: 40px; border-radius: 50%; border: 0; background: none; cursor: pointer;
+  color: var(--yt-spec-text-primary, #0f0f0f); display: inline-flex; align-items: center; justify-content: center; margin-right: 4px;
+}
+.topbtn:hover, .topbtn[aria-pressed="true"] { background: var(--yt-spec-badge-chip-background, rgba(0, 0, 0, 0.08)); }
+.topbtn .ic { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }

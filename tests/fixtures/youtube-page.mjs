@@ -17,12 +17,13 @@ export function videoItem(handle, title) {
     <ytd-channel-name><div id="text"><a href="/@${handle}">${handle}</a></div></ytd-channel-name></div></ytd-rich-item-renderer>`;
 }
 
-export function loadYouTube({ path: pagePath = '/feed/subscriptions', items = [], pages, browser } = {}) {
+export function loadYouTube({ path: pagePath = '/feed/subscriptions', items = [], pages, browser, before, guideInDrawer = false } = {}) {
   const html = `<!doctype html><html><head></head><body><ytd-app>
-    <ytd-guide-renderer><div id="sections">
+    <ytd-masthead id="masthead"><div id="start"></div><div id="center"></div><div id="end"><div id="buttons"></div></div></ytd-masthead>
+    ${guideInDrawer ? '<tp-yt-app-drawer><div id="guide-content">' : ''}<ytd-guide-renderer><div id="sections">
       <ytd-guide-section-renderer id="main-section"><ytd-guide-entry-renderer><a id="endpoint" href="/feed/subscriptions">Subscriptions</a></ytd-guide-entry-renderer></ytd-guide-section-renderer>
       <ytd-guide-section-renderer id="you-section">You</ytd-guide-section-renderer>
-    </div></ytd-guide-renderer>
+    </div></ytd-guide-renderer>${guideInDrawer ? '</div></tp-yt-app-drawer>' : ''}
     <ytd-browse page-subtype="subscriptions"><div id="primary"><ytd-rich-grid-renderer><div id="contents">
       ${items.join('\n')}
       <ytd-rich-section-renderer><ytd-reel-shelf-renderer>Shorts</ytd-reel-shelf-renderer></ytd-rich-section-renderer>
@@ -47,15 +48,18 @@ export function loadYouTube({ path: pagePath = '/feed/subscriptions', items = []
   const calls = [];
   const cfg = { INNERTUBE_CONTEXT: { client: { clientName: 'WEB', clientVersion: '2.2026', visitorData: 'VIS' } }, INNERTUBE_API_KEY: 'KEY', LOGGED_IN: true, SESSION_INDEX: 0, INNERTUBE_CONTEXT_CLIENT_NAME: 1, INNERTUBE_CLIENT_VERSION: '2.2026' };
   w.ytcfg = { get: (k) => cfg[k] };
-  const queue = [...(pages || [])];
+  const queue = Array.isArray(pages) ? [...pages] : [];
+  const answer = typeof pages === 'function' ? pages : null;
   w.fetch = async (url, opts) => {
-    calls.push({ url, opts, body: JSON.parse(opts.body) });
-    const next = queue.shift();
+    const body = JSON.parse(opts.body);
+    calls.push({ url, opts, body });
+    const next = answer ? answer(body) : queue.shift();
     if (!next) return { ok: false, status: 500, json: async () => ({}) };
     return { ok: true, status: 200, json: async () => next };
   };
+  if (before) before(w);
   // MAIN-world scripts, then the content scripts (in a real browser these are two separate worlds).
-  for (const f of ['lib/ytparse.js', 'content/bridge.js', 'lib/tree.js', 'lib/store.js', 'ui/tree-view.js', 'content/content.js']) w.eval(read(f));
+  for (const f of ['lib/ytparse.js', 'content/bridge.js', 'lib/tree.js', 'lib/store.js', 'lib/autosort.js', 'ui/tree-view.js', 'ui/organizer.js', 'content/content.js']) w.eval(read(f));
   return { dom, w, b, calls, cfg, sha1: (s) => createHash('sha1').update(s).digest('hex') };
 }
 

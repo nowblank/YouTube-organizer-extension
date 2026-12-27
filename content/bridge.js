@@ -12,8 +12,11 @@
  */
 (function () {
   'use strict';
-  if (window.__ysoBridge) return;
-  window.__ysoBridge = true;
+  // A newer copy (after an update) adds what older ones can't do; an older copy left in the page
+  // still answers what it knows, which does no harm.
+  const BRIDGE = 3;
+  if (window.__ysoBridge === BRIDGE) return;
+  window.__ysoBridge = BRIDGE;
 
   const MAX_PAGES = 200;
 
@@ -103,6 +106,26 @@
     return { ok: true, channels: [...byId.values()], complete };
   }
 
+  /**
+   * What each channel says about itself (description, keywords, recent video titles), for
+   * auto-sort. Reads each channel's own page data, three at a time, like opening their pages.
+   */
+  async function readAbout(ids) {
+    const P = window.YSOParse;
+    const about = {};
+    const failed = [];
+    const list = (Array.isArray(ids) ? ids : []).filter((id) => P.CHANNEL_ID.test(id)).slice(0, 20);
+    let next = 0;
+    const worker = async () => {
+      while (next < list.length) {
+        const id = list[next++];
+        try { about[id] = P.extractAbout(await call('browse', { browseId: id })); } catch (e) { failed.push(id); }
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+    return { ok: true, about, failed };
+  }
+
   /** Asks YouTube's own app to open a page without reloading (like clicking one of its links). */
   function navigate(url, browseId) {
     const app = document.querySelector('ytd-app');
@@ -118,9 +141,9 @@
     const m = ev.data;
     if (ev.source !== window || !m || m.yso !== 'to-page') return;
     if (m.type === 'navigate') { try { navigate(m.url, m.browseId); } catch (e) { /* the content script falls back to a normal page load */ } return; }
-    if (m.type !== 'subs') return;
+    if (m.type !== 'subs' && m.type !== 'about') return;
     let reply;
-    try { reply = await readSubscriptions(); } catch (e) { reply = { ok: false, error: String(e && e.message || e) }; }
-    window.postMessage(Object.assign({ yso: 'from-page', type: 'subs', req: m.req }, reply), location.origin);
+    try { reply = m.type === 'about' ? await readAbout(m.ids) : await readSubscriptions(); } catch (e) { reply = { ok: false, error: String(e && e.message || e) }; }
+    window.postMessage(Object.assign({ yso: 'from-page', type: m.type, req: m.req }, reply), location.origin);
   });
 })();

@@ -5,18 +5,28 @@
  *    with drag and drop (also of channel names and pictures from anywhere on the page).
  *  - A folder picker above the Subscriptions feed that shows only that folder's videos
  *    (a folder includes its sub folders).
+ *  - The full organizer as a panel on the page (the folder button in YouTube's top bar), so
+ *    everything can be done without leaving YouTube; every change shows at once everywhere.
  *  - Keeps the list of your subscriptions up to date (through content/bridge.js).
  */
 (function () {
   'use strict';
-  if (window.__ysoContent) return;
-  window.__ysoContent = true;
+  // When the extension is updated or reinstalled, the copy that was running in an open tab stops
+  // working. A new copy then takes over: it removes the old one's sections and starts fresh.
+  try { if (window.__ysoContent && window.__ysoContent()) return; } catch (e) { /* old copy is gone */ }
+  for (const id of ['yso-sidebar', 'yso-feedbar', 'yso-panel', 'yso-topbtn', 'yso-toast']) {
+    const old = document.getElementById(id);
+    if (old) old.remove();
+  }
+  const alive = () => { try { return !!(B.runtime && B.runtime.id); } catch (e) { return false; } };
+  window.__ysoContent = alive;
 
   const B = globalThis.browser && globalThis.browser.runtime ? globalThis.browser : globalThis.chrome;
   const T = globalThis.YSOTree;
   const P = globalThis.YSOParse;
   const S = globalThis.YSOStore;
   const V = globalThis.YSOTreeView;
+  const O = globalThis.YSOOrganizer;
   const UNG = T.UNGROUPED;
   const REFRESH_EVERY = 6 * 60 * 60 * 1000;
 
@@ -24,6 +34,8 @@
   let resolver = P.makeResolver({});
   let sidebar = null;   // { host, view }
   let bar = null;       // { host, select, info, clear }
+  let panel = null;     // { host, org } the organizer on the page
+  let topBtn = null;    // the folder button in YouTube's top bar
   let refreshing = null;
 
   // --- Loading and saving --------------------------------------------------------
@@ -63,6 +75,7 @@
       sidebar.setOpen(model.ui.sidebarOpen !== false);
     }
     if (bar) fillBar();
+    if (panel && panel.host.isConnected && !panel.host.hidden) panel.org.update();
     applyFilter();
   }
 
@@ -304,7 +317,7 @@
         const r = await refreshSubs();
         notify(r.ok ? 'Found ' + r.count + ' subscriptions.' : problemText(r.error));
       } }, '\u21BB'),
-      el('button', { class: 'hbtn', title: 'Open the organizer page', 'aria-label': 'Open the organizer page', onclick: () => B.runtime.sendMessage({ type: 'yso-open-manager' }) }, icon('open'))
+      el('button', { class: 'hbtn', title: 'Open the organizer here (search, many at once, auto-sort)', 'aria-label': 'Open the organizer', onclick: () => togglePanel(true) }, icon('open'))
     );
     const body = el('div', { class: 'body' });
     wrap.append(head, body);
@@ -329,7 +342,8 @@
   }
 
   function placeSidebar() {
-    const sections = document.querySelector('ytd-app ytd-guide-renderer #sections');
+    // The full sidebar, whether it is open beside the page or slides in from the left.
+    const sections = document.querySelector('ytd-app ytd-guide-renderer #sections, ytd-app #guide-content #sections, tp-yt-app-drawer #sections');
     if (!sections) return;
     if (!sidebar) sidebar = buildSidebar();
     if (sidebar.host.parentNode === sections) return;
@@ -337,6 +351,84 @@
     if (first && first.nextSibling) sections.insertBefore(sidebar.host, first.nextSibling);
     else sections.append(sidebar.host);
     refreshViews();
+  }
+
+  // --- The organizer on the page --------------------------------------------------
+
+  /** What channels say about themselves, for auto-sort: saved copies, the rest read now. */
+  async function fetchAbout(ids, progress) {
+    const have = await S.loadAbout(ids);
+    const about = Object.assign({}, have.about);
+    const todo = have.missing;
+    const total = ids.length;
+    let done = total - todo.length;
+    if (progress) progress(done, total);
+    for (let i = 0; i < todo.length; i += 15) {
+      const batch = todo.slice(i, i + 15);
+      const res = await askPage('about', { ids: batch }, 90000);
+      if (res && res.ok && res.about) {
+        Object.assign(about, res.about);
+        await S.saveAbout(res.about);
+      }
+      done += batch.length;
+      if (progress) progress(Math.min(done, total), total);
+    }
+    return about;
+  }
+
+  async function saveChannels(channels) {
+    const got = (await B.storage.local.get(S.K.channels))[S.K.channels] || {};
+    await B.storage.local.set({ [S.K.channels]: Object.assign({}, channels, got) });
+  }
+
+  function buildPanel() {
+    const host = document.createElement('div');
+    host.id = 'yso-panel';
+    host.hidden = true;
+    const shadow = host.attachShadow({ mode: 'open' });
+    shadow.append(cssLink('ui/tree-view.css'), cssLink('ui/organizer.css'), cssLink('content/sidebar.css'));
+    const box = V.el('div', { class: 'yso-panel', role: 'dialog', 'aria-label': 'Subscription folders' });
+    shadow.append(box);
+    const org = O.create(box, {
+      getModel: () => model,
+      change,
+      refresh: refreshSubs,
+      saveChannels,
+      openChannel,
+      resolveDrop,
+      fetchAbout,
+      notify,
+      onClose: () => togglePanel(false)
+    });
+    document.documentElement.append(host);
+    return { host, org };
+  }
+
+  /** Opens or closes the organizer on the page. */
+  function togglePanel(open) {
+    if (!panel || !panel.host.isConnected) panel = buildPanel();
+    const show = open == null ? panel.host.hidden : !!open;
+    panel.host.hidden = !show;
+    if (topBtn) topBtn.btn.setAttribute('aria-pressed', String(show));
+    if (show) { panel.org.update(); panel.org.focus(); }
+  }
+
+  /** A folder button in YouTube's top bar, there even when the left sidebar is closed or narrow. */
+  function placeTopButton() {
+    const end = document.querySelector('ytd-masthead #end, #masthead #end');
+    if (!end) return;
+    if (!topBtn) {
+      const host = document.createElement('div');
+      host.id = 'yso-topbtn';
+      const shadow = host.attachShadow({ mode: 'open' });
+      shadow.append(cssLink('content/sidebar.css'));
+      const btn = V.el('button', { class: 'topbtn', title: 'Subscription folders', 'aria-label': 'Subscription folders', 'aria-pressed': 'false', onclick: () => togglePanel() }, V.icon('folder'));
+      // Dropping a video or channel on the button opens the organizer, ready to drop it on a folder.
+      btn.addEventListener('dragenter', () => togglePanel(true));
+      shadow.append(btn);
+      topBtn = { host, btn };
+    }
+    if (topBtn.host.parentNode !== end) end.insertBefore(topBtn.host, end.firstChild);
   }
 
   function problemText(error) {
@@ -454,7 +546,9 @@
     if (tick) return;
     tick = setTimeout(() => {
       tick = null;
+      if (!alive()) { stopAll(); return; }
       placeSidebar();
+      placeTopButton();
       placeBar();
       if (onSubsFeed()) applyFilter();
     }, 200);
@@ -465,6 +559,8 @@
     observer.disconnect();
     if (sidebar) sidebar.host.remove();
     if (bar) bar.host.remove();
+    if (panel) panel.host.remove();
+    if (topBtn) topBtn.host.remove();
     document.querySelectorAll('[data-yso-hidden]').forEach((n) => n.removeAttribute('data-yso-hidden'));
   }
 
@@ -477,6 +573,8 @@
       if (msg && msg.type === 'yso-refresh') { refreshSubs().then(respond); return true; }
       if (msg && msg.type === 'yso-ping') { respond({ ok: true }); return false; }
       if (msg && msg.type === 'yso-move-from-menu') { moveFromMenu(msg.key, msg.folder).then(respond); return true; }
+      if (msg && msg.type === 'yso-toggle-panel') { togglePanel(msg.open); respond({ ok: true }); return false; }
+      if (msg && msg.type === 'yso-about') { fetchAbout(msg.ids || []).then(() => respond({ ok: true })); return true; }
       return false;
     });
     reload().then(() => {
@@ -490,7 +588,7 @@
   }
 
   // For the automated tests.
-  window.__ysoTest = { refreshSubs, applyFilter, reload, resolveDrop, moveFromMenu, model: () => model, change };
+  window.__ysoTest = { refreshSubs, applyFilter, reload, resolveDrop, moveFromMenu, togglePanel, fetchAbout, panel: () => panel, model: () => model, change };
 
   start();
 })();

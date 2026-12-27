@@ -21,7 +21,7 @@ async function openManager(setup) {
   w.structuredClone = structuredClone;
   w.confirm = () => true;
   await setup(b);
-  for (const f of ['lib/tree.js', 'lib/ytparse.js', 'lib/store.js', 'ui/tree-view.js', 'manager/manager.js']) w.eval(readFileSync(path.join(ROOT, f), 'utf8'));
+  for (const f of ['lib/tree.js', 'lib/ytparse.js', 'lib/store.js', 'lib/autosort.js', 'ui/tree-view.js', 'ui/organizer.js', 'manager/manager.js']) w.eval(readFileSync(path.join(ROOT, f), 'utf8'));
   await wait(100);
   return { w, b, $: (id) => w.document.getElementById(id) };
 }
