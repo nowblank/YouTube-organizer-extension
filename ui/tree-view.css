@@ -92,3 +92,8 @@
   flex: none; font-size: 10px; font-weight: 600; letter-spacing: 0.3px; line-height: 1;
   color: #fff; background: #cc0000; border-radius: 2px; padding: 2px 4px; margin-left: 4px;
 }
+
+/* Keyboard: the row you are on. */
+.yso-tree .row:focus { outline: none; }
+.yso-tree .row:focus-visible { box-shadow: inset 0 0 0 2px var(--yso-accent); }
+.yso-tree button:focus-visible { outline: 2px solid var(--yso-accent); outline-offset: 1px; }

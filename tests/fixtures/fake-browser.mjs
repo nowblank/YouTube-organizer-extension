@@ -35,6 +35,7 @@ export function fakeBrowser({ syncItemLimit = 8192 } = {}) {
     storage: { local: area('local'), sync: area('sync', syncItemLimit), onChanged: { addListener: (f) => listeners.push(f) } },
     runtime: {
       id: 'test-extension',
+      getManifest: () => ({ version: '0.4.0' }),
       getURL: (p) => 'chrome-extension://test/' + p,
       sendMessage: async (m) => { sent.push(m); return { ok: true }; },
       onMessage: { addListener: (f) => messageListeners.push(f) }

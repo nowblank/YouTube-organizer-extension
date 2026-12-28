@@ -14,8 +14,8 @@
   'use strict';
   // A newer copy (after an update) adds what older ones can't do; an older copy left in the page
   // still answers what it knows, which does no harm.
-  const BRIDGE = 4;
-  if (window.__ysoBridge === BRIDGE) return;
+  const BRIDGE = 5;
+  if ((Number(window.__ysoBridge) || 0) >= BRIDGE) return;
   window.__ysoBridge = BRIDGE;
 
   const MAX_PAGES = 200;
@@ -78,14 +78,19 @@
     if (cfg('LOGGED_IN') === false) return { ok: false, error: 'signed-out' };
     const byId = new Map();
     let complete = false;
+    let how = 'list';
     let lastError = '';
     // 1. The "All subscriptions" page, page by page.
     try {
       let data = await call('browse', { browseId: 'FEchannels' });
+      let loose = false;
       for (let page = 0; page < MAX_PAGES; page++) {
-        for (const c of P.extractChannels(data)) if (!byId.has(c.id)) byId.set(c.id, c);
+        let found = loose ? [] : P.extractChannels(data);
+        // YouTube drew the list with pieces the strict reading doesn't know: read it loosely.
+        if (!found.length && (loose || page === 0)) { found = P.extractChannelsLoose(data); if (found.length) { loose = true; how = 'loose'; } }
+        for (const c of found) if (!byId.has(c.id)) byId.set(c.id, c);
         const token = P.findContinuation(data);
-        if (!token) { complete = true; break; }
+        if (!token) { complete = !loose; break; } // a loose reading may miss some: don't count it as the whole list
         data = await call('browse', { continuation: token });
       }
     } catch (e) {
@@ -98,12 +103,13 @@
         const list = P.extractChannels(guide, { guideOnly: true });
         for (const c of list) byId.set(c.id, c);
         complete = list.length > 0;
+        how = 'sidebar';
       } catch (e) {
         lastError = lastError || String(e && e.message || e);
       }
     }
     if (!byId.size) return { ok: false, error: lastError || 'none-found' };
-    return { ok: true, channels: [...byId.values()], complete };
+    return { ok: true, channels: [...byId.values()], complete, how };
   }
 
   /**
@@ -172,6 +178,7 @@
 
   let lastGuide = '';
   function scanGuide() {
+    if (window.__ysoBridge !== BRIDGE) return;
     try {
       const state = {};
       let found = false;
@@ -207,6 +214,8 @@
   window.addEventListener('message', async (ev) => {
     const m = ev.data;
     if (ev.source !== window || !m || m.yso !== 'to-page') return;
+    if (window.__ysoBridge !== BRIDGE) return; // a newer copy (after an update) answers instead
+    if (m.type === 'ping') { window.postMessage({ yso: 'from-page', type: 'ping', req: m.req, ok: true, version: BRIDGE }, location.origin); return; }
     if (m.type === 'guide-state') { lastGuide = ''; scanGuide(); return; }
     if (m.type === 'navigate') { try { navigate(m.url, m.browseId); } catch (e) { /* the content script falls back to a normal page load */ } return; }
     if (m.type !== 'subs' && m.type !== 'about') return;

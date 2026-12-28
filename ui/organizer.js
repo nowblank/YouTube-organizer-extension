@@ -43,6 +43,14 @@
     return 'Could not read your subscriptions (' + error + ').';
   }
 
+  function browserName() {
+    const ua = (root.navigator && root.navigator.userAgent) || '';
+    const m = ua.match(/(Firefox|Edg|OPR|Vivaldi|Chrome)\/(\d+)/);
+    const names = { Edg: 'Edge', OPR: 'Opera' };
+    const brave = root.navigator && root.navigator.brave ? 'Brave ' : '';
+    return m ? brave + (names[m[1]] || m[1]) + ' ' + m[2] : 'unknown';
+  }
+
   function replaceTree(t, old) {
     const copy = structuredClone(old);
     for (const k of Object.keys(t)) delete t[k];
@@ -91,18 +99,40 @@
         el('li', null, el('strong', { text: 'Many at once: ' }), 'Ctrl-click (Cmd on a Mac) or Shift-click channels, then drag one of them, or use Move to.'),
         el('li', null, el('strong', { text: 'One place each: ' }), 'a channel lives in one folder. Dragging it somewhere else moves it. New subscriptions land in Ungrouped.'),
         el('li', null, el('strong', { text: 'Undo: ' }), 'every move and delete offers Undo for a few seconds, and Ctrl+Z (Cmd+Z) works while this is open.'),
-        el('li', null, el('strong', { text: 'Folder buttons: ' }), 'point at a folder to add a folder inside it, rename it, sort it A to Z or delete it. Deleting never unsubscribes.')
+        el('li', null, el('strong', { text: 'Folder buttons: ' }), 'point at a folder to add a folder inside it, rename it, sort it A to Z or delete it. Deleting never unsubscribes.'),
+        el('li', null, el('strong', { text: 'Keyboard: ' }), 'Tab to the list, then the arrow keys move between rows and open or close folders. Enter opens, Space selects, F2 renames, Delete puts a channel back in Ungrouped, and Alt with the up or down arrow moves a channel or folder up or down.')
       ),
       sync
     );
 
-    const main = el('div', { class: 'main' }, el('div', { class: 'bar' }, search, newBtn), selection, treeBox, gone, help);
+    // Safety: earlier copies of your folders, and a problem report to pass on.
+    const copiesList = el('div', { id: 'copies' });
+    const reportBtn = el('button', { type: 'button', id: 'report' }, 'Copy a problem report');
+    const reportBox = el('textarea', { id: 'reportbox', readonly: '', rows: '8', hidden: true, 'aria-label': 'Problem report' });
+    const safety = el('details', { class: 'help', id: 'safety' },
+      el('summary', { text: 'Earlier copies and problem reports' }),
+      el('p', { class: 'muted small', text: 'A copy of your folders is kept before changes, at most one an hour, and before auto-sort or loading a backup. Put one back if something went wrong; Undo works after that too.' }),
+      copiesList,
+      el('p', { class: 'muted small', text: 'If something doesn\'t work, copy a problem report and pass it on. It says what the organizer saw (counts, versions, what went wrong), without channel names, folder names or anything about your account.' }),
+      el('div', { class: 'tools' }, reportBtn),
+      reportBox
+    );
+    const welcome = el('div', { id: 'welcome', class: 'welcome', hidden: true },
+      el('strong', { text: 'Start here: ' }),
+      'make a folder with New folder and drag channels into it, or press Auto-sort to get a suggested folder for each channel. You check the list before anything moves.');
+    const brokenNote = el('p', { id: 'broken', class: 'warn small', hidden: true,
+      text: 'Your saved folders could not be read, so the newest earlier copy is shown (if there was one). The unreadable data is kept as it was.' });
+
+    const main = el('div', { class: 'main' }, brokenNote, welcome, el('div', { class: 'bar' }, search, newBtn), selection, treeBox, gone, help, safety);
     wrap.append(head, tools, review, main);
     container.append(wrap);
 
     // Undo history for Ctrl+Z: every labelled change can be taken back, newest first.
     const history = [];
-    function change(fn, label) {
+    const S = root.YSOStore;
+    async function change(fn, label, big) {
+      // Before a big change (auto-sort, a backup, putting a copy back): a copy of how it was.
+      if (big && S) { try { await S.keepCopy(opts.getModel().tree, true); } catch (e) { /* still go on */ } }
       if (label) {
         history.push(opts.getModel().tree);
         if (history.length > 30) history.shift();
@@ -118,6 +148,7 @@
 
     const view = V.create(treeBox, {
       compact: false,
+      ungroupedLimit: 300,
       clickOpensChannel: false,
       change,
       openChannel: (id, newTab) => opts.openChannel && opts.openChannel(id, newTab),
@@ -156,13 +187,75 @@
       gone.textContent = '';
       if (goneIds.length) {
         gone.append(goneIds.length + (goneIds.length === 1 ? ' channel in your folders is' : ' channels in your folders are') + ' no longer in your subscriptions (crossed out). ',
-          el('button', { type: 'button', onclick: () => change((t) => T.removeUnsubscribed(t, subs), 'Took unsubscribed channels out of your folders') }, 'Take them out of the folders'));
+          el('button', { type: 'button', onclick: () => change((t) => T.removeUnsubscribed(t, subs), 'Took unsubscribed channels out of your folders', true) }, 'Take them out of the folders'));
       }
+      welcome.hidden = !(n && !folders);
+      brokenNote.hidden = !model.broken;
+      if (safety.open) showCopies();
       const si = model.syncInfo;
       sync.textContent = !si ? 'Your folders are saved in this browser.'
         : si.ok ? 'Your folders are saved in this browser and synced to other computers signed in to the same browser account.'
         : 'Your folders are saved in this browser. They are too big to sync to other computers, so save a backup to move them.';
     }
+
+    async function showCopies() {
+      copiesList.textContent = '';
+      if (!S) return;
+      let copies = [];
+      try { copies = await S.loadCopies(); } catch (e) { /* none */ }
+      if (!copies.length) { copiesList.append(el('p', { class: 'muted small', text: 'No earlier copies yet.' })); return; }
+      const ul = el('ul', { class: 'copies' });
+      for (const c of copies) {
+        const nf = Object.keys(c.tree.folders).length;
+        const nc = [...T.channelIndex(c.tree).keys()].length;
+        const when = new Date(c.at).toLocaleString();
+        ul.append(el('li', null,
+          el('span', { text: when + ': ' + nf + (nf === 1 ? ' folder, ' : ' folders, ') + nc + (nc === 1 ? ' channel in folders' : ' channels in folders') }),
+          el('button', { type: 'button', class: 'putback', onclick: () => {
+            if (!root.confirm('Put back your folders as they were on ' + when + '? Your folders now are kept as an earlier copy, and Undo works too.')) return;
+            change((t) => replaceTree(t, c.tree), 'Put back your folders from ' + when, true);
+          } }, 'Put back')));
+      }
+      copiesList.append(ul);
+    }
+    safety.addEventListener('toggle', () => { if (safety.open) showCopies(); });
+
+    /** A plain-text report of what the organizer saw, with nothing personal in it. */
+    async function buildReport() {
+      const model = opts.getModel();
+      const ids = model.subs.ids || [];
+      const tree = model.tree;
+      const depth = T.flatten(tree).reduce((d, f) => Math.max(d, f.depth + 1), 0);
+      const inFolders = [...T.channelIndex(tree).keys()].length;
+      const scrub = S ? S.scrub : (x) => String(x);
+      const lines = [
+        'YouTube Subscription Organizer problem report',
+        'Version: ' + (opts.version || '?') + '   Browser: ' + browserName(),
+        'Made: ' + new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC',
+        'Subscriptions: ' + ids.length + ' read ' + ago(model.subs.at) + (model.subs.complete ? ' (complete list)' : ' (may be incomplete)') +
+          (model.subs.error ? '; last problem: ' + scrub(model.subs.error) + ' ' + ago(model.subs.errorAt) : ''),
+        'Folders: ' + Object.keys(tree.folders).length + ', up to ' + depth + ' levels; channels in folders: ' + inFolders + '; ungrouped: ' + T.ungrouped(tree, ids).length,
+        'Sync: ' + (!model.syncInfo ? 'not tried yet' : model.syncInfo.ok ? 'working (' + model.syncInfo.bytes + ' characters)' : 'off (' + model.syncInfo.bytes + ' characters' + (model.syncInfo.error ? ', ' + scrub(model.syncInfo.error) : '') + ')'),
+        'Saved folders readable: ' + (model.broken ? 'no, an earlier copy is used' : 'yes')
+      ];
+      if (opts.reportExtra) { try { for (const l of await opts.reportExtra()) lines.push(scrub(l)); } catch (e) { lines.push('Page: could not be checked'); } }
+      let events = [];
+      try { events = S ? await S.loadLog() : []; } catch (e) { /* none */ }
+      lines.push('Recent events (newest last):');
+      if (!events.length) lines.push('  none');
+      for (const ev of events.slice(-20)) lines.push('  ' + ago(ev.at) + ': ' + ev.k + ': ' + ev.m + (ev.n > 1 ? ' (' + ev.n + ' times)' : ''));
+      lines.push('No channel names, folder names or account details are in this report.');
+      return lines.join('\n');
+    }
+    reportBtn.addEventListener('click', async () => {
+      const text = await buildReport();
+      reportBox.value = text;
+      reportBox.hidden = false;
+      let copied = false;
+      try { await root.navigator.clipboard.writeText(text); copied = true; } catch (e) { /* select it instead */ }
+      if (!copied) { reportBox.focus(); reportBox.select(); }
+      notify(copied ? 'Problem report copied. Paste it wherever you want to pass it on.' : 'The report is selected below: press Ctrl+C (Cmd+C) to copy it.');
+    });
 
     search.addEventListener('input', () => view.setFilter(search.value));
     newBtn.addEventListener('click', () => view.newFolder(null));
@@ -210,7 +303,7 @@
         const n = Object.keys(tree.folders).length;
         if (!root.confirm('Replace your folders with the ' + n + (n === 1 ? ' folder' : ' folders') + ' in this backup? Your subscriptions are not changed.')) return;
         if (opts.saveChannels) await opts.saveChannels(channels);
-        await change((t) => replaceTree(t, tree), 'Loaded the backup');
+        await change((t) => replaceTree(t, tree), 'Loaded the backup', true);
       } catch (err) {
         notify('That file could not be loaded: ' + (err && err.message || err));
       }
@@ -353,7 +446,7 @@
       applyBtn.addEventListener('click', () => {
         const moves = rows.filter((r) => r.box.checked && r.pick.value).map((r) => ({ id: r.id, to: toOf(r.pick.value) }));
         endReview();
-        change((t) => { A.apply(t, moves); }, 'Auto-sorted ' + moves.length + (moves.length === 1 ? ' channel' : ' channels'));
+        change((t) => { A.apply(t, moves); }, 'Auto-sorted ' + moves.length + (moves.length === 1 ? ' channel' : ' channels'), true);
       });
       const all = el('div', { class: 'review-actions' },
         el('button', { type: 'button', onclick: () => { for (const r of rows) r.box.checked = !!r.pick.value; recount(); } }, 'Tick all'),

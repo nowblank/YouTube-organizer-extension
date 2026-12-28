@@ -30,6 +30,25 @@ folders as deep as you like, and drag and drop everywhere.
   signed in to the same browser account (up to about 2,500 sorted channels; beyond that they
   stay on this computer). **Save a backup** and **Load a backup** move them anywhere.
 
+### New in 0.4
+
+- **Earlier copies of your folders:** a copy is kept before changes (at most one an hour) and
+  always before auto-sort, loading a backup or taking unsubscribed channels out. The organizer's
+  **Earlier copies and problem reports** section lists the last 12, and **Put back** restores one.
+  If the saved folders ever can't be read, they are kept as they were and the newest copy is used.
+- **Problem report:** **Copy a problem report** copies a short text of what the organizer saw on
+  the page (counts, versions, what went wrong and when) to pass on if something doesn't work.
+  It has no channel names, folder names, links or account details in it.
+- **Keyboard:** Tab to the list, then the arrow keys move between rows and open or close folders.
+  Enter opens, Space selects, F2 renames, Delete puts a channel back in Ungrouped, and Alt with the
+  up or down arrow moves a channel or folder up or down.
+- **Sturdier on YouTube:** if YouTube draws the subscription list in a new way, a looser reading
+  still finds your channels. If the Subscriptions feed changes so that videos can't be matched to
+  channels, the folder filter shows every video and says so, instead of hiding them all.
+- **First run:** the organizer says where to start when you have no folders yet.
+- **Faster with big lists:** the list is drawn in one go, and the organizer shows 300 Ungrouped
+  channels until you press **Show all**.
+
 ### New in 0.3
 
 - **Your groups in YouTube's own Subscriptions list:** the Subscriptions part of YouTube's left

@@ -78,6 +78,7 @@
     let hoverTimer = null;
     let visibleChannels = []; // order shown, for shift-click ranges
     let showAllUngrouped = false;
+    let focusKey = '';       // the row the keyboard is on: 'folder:id', 'ungrouped:...', 'channel:id'
 
     const list = el('div', { class: 'yso-tree' + (opts.compact ? ' compact' : ''), role: 'tree' });
     container.append(list);
@@ -208,10 +209,19 @@
 
     function matches(s) { return String(s || '').toLowerCase().includes(filterText); }
 
+    const keyOf = (row) => row.dataset.kind + ':' + row.dataset.id;
+    const focusRows = () => [...list.querySelectorAll('.row[data-kind="folder"], .row[data-kind="ungrouped"], .row[data-kind="channel"]')];
+    function hasFocus() {
+      const r = list.getRootNode();
+      const a = r && r.activeElement;
+      return !!(a && list.contains(a));
+    }
+
     function render() {
+      const keep = hasFocus() && !renaming;
       const scroll = container.scrollTop;
       visibleChannels = [];
-      list.textContent = '';
+      const out = (list.ownerDocument || root.document).createDocumentFragment(); // drawn off the page, put in at once
       const tree = model.tree;
       const subs = subsSet();
       const complete = !!model.subs.complete;
@@ -224,12 +234,12 @@
       // Ungrouped at the top.
       const ungShown = ungIds.filter(showChannel);
       if (ungIds.length && (!filterText || ungShown.length)) {
-        list.append(ungroupedRow(ungIds.length));
+        out.append(ungroupedRow(ungIds.length));
         if (tree.ungroupedOpen || filterText) {
           const limit = opts.ungroupedLimit && !showAllUngrouped && !filterText ? opts.ungroupedLimit : Infinity;
-          for (const cid of ungShown.slice(0, limit)) list.append(channelRow(cid, 1, null, subs, complete));
+          for (const cid of ungShown.slice(0, limit)) out.append(channelRow(cid, 1, null, subs, complete));
           if (ungShown.length > limit) {
-            list.append(el('div', { class: 'row more', style: '--depth:1' },
+            out.append(el('div', { class: 'row more', style: '--depth:1' },
               el('button', { class: 'new', onclick: () => { showAllUngrouped = true; render(); } }, el('span', { text: 'Show all ' + ungShown.length })))
             );
           }
@@ -244,19 +254,106 @@
         const f = tree.folders[fid];
         if (!f || !folderHasHit(fid)) return;
         const nameHit = !!filterText && matches(f.name);
-        list.append(folderRow(fid, depth, counts[fid] || 0, nameHit));
+        out.append(folderRow(fid, depth, counts[fid] || 0, nameHit));
         if (!(f.open || filterText)) return;
         for (const k of f.kids) walk(k, depth + 1);
-        for (const cid of f.chans) if (nameHit || showChannel(cid)) list.append(channelRow(cid, depth + 1, fid, subs, complete));
+        for (const cid of f.chans) if (nameHit || showChannel(cid)) out.append(channelRow(cid, depth + 1, fid, subs, complete));
       };
       for (const fid of tree.top) walk(fid, 0);
 
       const end = el('div', { class: 'row end', 'data-kind': 'end', style: '--depth:0' },
         el('button', { class: 'new', onclick: () => newFolder(null) }, icon('plus'), el('span', { text: 'New folder' })));
-      list.append(end);
-      if (!tree.top.length && !ungIds.length && opts.emptyHint) list.append(el('div', { class: 'hint', text: opts.emptyHint }));
+      out.append(end);
+      if (!tree.top.length && !ungIds.length && opts.emptyHint) out.append(el('div', { class: 'hint', text: opts.emptyHint }));
+      list.replaceChildren(out);
       container.scrollTop = scroll;
+      // One row can be reached with Tab (the one the keyboard was on, or the first); arrows move.
+      const rows = focusRows();
+      const current = rows.find((r) => keyOf(r) === focusKey) || rows[0];
+      for (const r of rows) r.tabIndex = r === current ? 0 : -1;
+      if (keep && current) current.focus({ preventScroll: false });
       if (opts.selectionChange) opts.selectionChange([...selected]);
+    }
+
+    function focusRow(row) {
+      if (!row) return;
+      for (const r of focusRows()) r.tabIndex = -1;
+      row.tabIndex = 0;
+      focusKey = keyOf(row);
+      row.focus();
+      if (row.scrollIntoView) row.scrollIntoView({ block: 'nearest' });
+    }
+
+    /** Moves the item on this row one place up or down among its neighbours (keyboard drag). */
+    function nudge(row, dir) {
+      const id = row.dataset.id;
+      if (row.dataset.kind === 'folder') {
+        const f = model.tree.folders[id];
+        const sibs = f.parent ? model.tree.folders[f.parent].kids : model.tree.top;
+        const i = sibs.indexOf(id);
+        const j = i + dir;
+        if (j < 0 || j >= sibs.length) return;
+        const before = dir < 0 ? sibs[j] : sibs[j + 1] || null;
+        change((t) => T.moveFolder(t, id, f.parent, before), 'Moved the folder "' + f.name + '"');
+      } else if (row.dataset.kind === 'channel') {
+        const fid = row.dataset.folder;
+        if (!model.tree.folders[fid]) return; // Ungrouped is always A to Z
+        const chans = model.tree.folders[fid].chans;
+        const i = chans.indexOf(id);
+        const j = i + dir;
+        if (j < 0 || j >= chans.length) return;
+        const before = dir < 0 ? chans[j] : chans[j + 1] || null;
+        change((t) => T.moveChannels(t, [id], fid, before));
+      }
+    }
+
+    function onKey(e) {
+      const row = e.target && e.target.closest && e.target.closest('.row');
+      if (!row || !row.dataset.kind || row.dataset.kind === 'end' || e.target.tagName === 'INPUT') return false;
+      const rows = focusRows();
+      const i = rows.indexOf(row);
+      const kind = row.dataset.kind, id = row.dataset.id;
+      const isFolder = kind === 'folder' || kind === 'ungrouped';
+      const open = row.getAttribute('aria-expanded') === 'true';
+      if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && (e.altKey || (e.ctrlKey && e.shiftKey))) { nudge(row, e.key === 'ArrowUp' ? -1 : 1); return true; }
+      switch (e.key) {
+        case 'ArrowDown': focusRow(rows[i + 1]); return true;
+        case 'ArrowUp': focusRow(rows[i - 1]); return true;
+        case 'Home': focusRow(rows[0]); return true;
+        case 'End': focusRow(rows[rows.length - 1]); return true;
+        case 'ArrowRight':
+          if (isFolder && !open) change((t) => T.setOpen(t, id, true));
+          else if (isFolder) focusRow(rows[i + 1]);
+          return true;
+        case 'ArrowLeft': {
+          if (isFolder && open && !filterText) { change((t) => T.setOpen(t, id, false)); return true; }
+          const parent = kind === 'channel' ? row.dataset.folder : kind === 'folder' ? model.tree.folders[id].parent : null;
+          if (parent) focusRow(rows.find((r) => r.dataset.id === parent && r.dataset.kind !== 'channel'));
+          return true;
+        }
+        case 'Enter':
+          if (isFolder) { if (opts.folderClick) opts.folderClick(id); else change((t) => T.setOpen(t, id, !open)); }
+          else if (opts.openChannel) opts.openChannel(id, e.ctrlKey || e.metaKey);
+          return true;
+        case ' ':
+          if (kind === 'channel') { if (selected.has(id)) selected.delete(id); else selected.add(id); lastClicked = id; render(); }
+          else change((t) => T.setOpen(t, id, !open));
+          return true;
+        case 'F2':
+          if (kind === 'folder') { renaming = id; render(); }
+          return true;
+        case 'Delete':
+        case 'Backspace':
+          if (kind === 'folder') { deleteFolder(id); return true; }
+          if (kind === 'channel') {
+            const ids = selected.has(id) ? [...selected] : [id];
+            const inFolders = ids.filter((c) => T.folderOf(model.tree, c));
+            if (inFolders.length) change((t) => T.moveChannels(t, inFolders, UNG, null), 'Moved ' + howMany(inFolders.length) + ' to Ungrouped');
+            return true;
+          }
+          return false;
+        default: return false;
+      }
     }
 
     function newFolder(parentId) {
@@ -417,10 +514,16 @@
       if (cid) await finishPlan(p, [cid]);
     });
 
-    // Keyboard: Delete removes selected channels from their folder; Escape clears selection.
+    // Keyboard: arrows move between rows and open or close folders, Enter opens, Space selects,
+    // F2 renames, Delete moves channels back to Ungrouped, Alt+Up/Down moves the item itself.
     list.addEventListener('keydown', (e) => {
       if (e.target && e.target.tagName === 'INPUT') return;
-      if (e.key === 'Escape') { selected = new Set(); render(); }
+      if (e.key === 'Escape' && selected.size) { selected = new Set(); render(); e.stopPropagation(); return; }
+      if (onKey(e)) { e.preventDefault(); e.stopPropagation(); }
+    });
+    list.addEventListener('focusin', (e) => {
+      const row = e.target && e.target.closest && e.target.closest('.row');
+      if (row && row.dataset.kind && row.dataset.kind !== 'end') focusKey = keyOf(row);
     });
 
     return {

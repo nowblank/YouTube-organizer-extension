@@ -42,13 +42,15 @@
   let guideState = {};  // channel id -> { n: new videos, l: live }, from YouTube's own sidebar list
   let inSubs = null;    // YouTube's Subscriptions section, when the groups are shown inside it
   let inSubsFailed = false;
+  let notFoundLogged = false;
+  let feedUnreadable = false; // the feed's videos couldn't be matched to channels: show them all
 
   // --- Loading and saving --------------------------------------------------------
 
   async function reload() {
     try {
       const got = await S.load();
-      model = { tree: got.tree, channels: got.channels, subs: got.subs, filter: got.filter, ui: got.ui };
+      model = { tree: got.tree, channels: got.channels, subs: got.subs, filter: got.filter, ui: got.ui, syncInfo: got.syncInfo, broken: got.broken };
       resolver = P.makeResolver(model.channels);
       resolverVersion++;
       refreshViews();
@@ -81,6 +83,7 @@
         sidebar.setOpen(model.ui.sidebarOpen !== false);
       } catch (e) {
         // Never leave you without your subscriptions: give YouTube's own list back.
+        S.log('sidebar', 'groups could not be shown (' + (e && e.message || e) + ')');
         if (inSubs) { inSubsFailed = true; leaveSubs(); placeSidebar(); }
       }
       hideYouTubeRows();
@@ -123,8 +126,11 @@
         resolver = P.makeResolver(model.channels);
       resolverVersion++;
         refreshViews();
+        const how = res.how === 'loose' ? ' by the looser reading' : res.how === 'sidebar' ? ' from YouTube\'s sidebar only' : '';
+        S.log('read', 'found ' + res.channels.length + ' subscriptions' + how + (res.complete ? '' : ' (may not be all)'));
         return { ok: true, count: res.channels.length, complete: res.complete };
       }
+      S.log('read', 'could not read subscriptions: ' + res.error);
       await S.saveSubsError(res.error);
       return { ok: false, error: res.error };
     })().finally(() => { refreshing = null; });
@@ -438,11 +444,19 @@
       const parent = items ? items.parentNode : subs;
       const moved = sidebar.host.parentNode !== parent || (items ? sidebar.host.nextSibling !== items : false);
       if (moved) parent.insertBefore(sidebar.host, items || null);
-      if (inSubs !== subs) { inSubs = subs; sidebar.setInSubs(true); }
+      if (inSubs !== subs) {
+        if (!inSubs) S.log('sidebar', 'groups shown in YouTube\'s Subscriptions list (' + (subs.hasAttribute('data-yso-subs') ? 'found by page data' : 'found by links') + ')');
+        inSubs = subs;
+        sidebar.setInSubs(true);
+      }
       if (moved) refreshViews(); else hideYouTubeRows();
       return;
     }
     if (inSubs) leaveSubs();
+    if ((model.subs.ids || []).length && !notFoundLogged) {
+      notFoundLogged = true;
+      S.log('sidebar', inSubsFailed ? 'showing a Folders section of its own after a problem' : 'YouTube\'s Subscriptions list not found; showing a Folders section of its own');
+    }
     if (sidebar.host.parentNode === sections) return;
     const first = sections.querySelector(':scope > ytd-guide-section-renderer');
     if (first && first.nextSibling) sections.insertBefore(sidebar.host, first.nextSibling);
@@ -495,10 +509,31 @@
       resolveDrop,
       fetchAbout,
       notify,
+      version: B.runtime.getManifest ? B.runtime.getManifest().version : '',
+      reportExtra,
       onClose: () => togglePanel(false)
     });
     document.documentElement.append(host);
     return { host, org };
+  }
+
+  /** What this YouTube page looked like to the organizer, for the problem report. */
+  async function reportExtra() {
+    const p = location.pathname;
+    const page = p === '/feed/subscriptions' ? 'Subscriptions feed' : p === '/' ? 'home' : p === '/watch' ? 'a video'
+      : p.startsWith('/@') || p.startsWith('/channel/') ? 'a channel' : p === '/results' ? 'search' : p.startsWith('/feed/') ? 'a feed page' : 'another page';
+    const sections = document.querySelector('ytd-app ytd-guide-renderer #sections, ytd-app #guide-content #sections, tp-yt-app-drawer #sections');
+    const ping = await askPage('ping', null, 1500);
+    return [
+      'Page: ' + page + (document.documentElement.hasAttribute('dark') ? ', dark theme' : ', light theme'),
+      'Page helper: ' + (ping.ok ? 'answering (version ' + ping.version + ')' : 'not answering'),
+      'YouTube sidebar: ' + (sections ? 'found' : 'not found (closed or changed)') + '; Subscriptions list: ' +
+        (inSubs ? (inSubs.hasAttribute('data-yso-subs') ? 'found by page data' : 'found by links') : inSubsFailed ? 'given back after a problem' : 'not used') +
+        '; YouTube rows hidden: ' + document.querySelectorAll('[data-yso-grouped]').length +
+        '; groups folded: ' + (model.ui.sidebarOpen === false ? 'yes' : 'no'),
+      'New-video and live signs: ' + Object.keys(guideState).length + ' channels',
+      'Feed filter: ' + (model.filter ? 'on' : 'off') + (feedUnreadable ? ', videos could not be matched to channels' : '')
+    ];
   }
 
   /** Opens or closes the organizer on the page. */
@@ -623,7 +658,26 @@
     const root = feedRoot();
     const allowed = onSubsFeed() ? allowedSet() : null;
     const scope = root || document;
-    let shown = 0, total = 0;
+    let shown = 0, total = 0, known = 0;
+    const items = allowed ? [...scope.querySelectorAll(ITEM_SEL)] : [];
+    if (allowed) {
+      // If YouTube changed its page so that no video can be matched to a channel, hiding would
+      // hide everything: show all of them instead, and say so.
+      let looked = 0;
+      for (const item of items) {
+        if (item.matches('ytd-rich-section-renderer, ytd-reel-shelf-renderer') || (item.parentElement && item.parentElement.closest(ITEM_SEL))) continue;
+        looked++;
+        if (channelOfItem(item)) known++;
+      }
+      const unreadable = looked >= 6 && !known;
+      if (unreadable && !feedUnreadable) S.log('feed', 'could not tell which channel ' + looked + ' videos are from; showing all');
+      feedUnreadable = unreadable;
+    }
+    if (allowed && feedUnreadable) {
+      for (const item of items) if (item.hasAttribute('data-yso-hidden')) item.removeAttribute('data-yso-hidden');
+      if (bar) bar.info.textContent = 'This page has changed in a way the organizer can\'t read yet, so all videos are shown.';
+      return;
+    }
     for (const item of scope.querySelectorAll(ITEM_SEL)) {
       if (!allowed) { if (item.hasAttribute('data-yso-hidden')) item.removeAttribute('data-yso-hidden'); continue; }
       if (item.matches('ytd-rich-section-renderer, ytd-reel-shelf-renderer')) { item.setAttribute('data-yso-hidden', ''); continue; }

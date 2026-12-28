@@ -46,6 +46,8 @@
 
   const org = O.create($('app'), {
     getModel: () => model,
+    version: B.runtime.getManifest ? B.runtime.getManifest().version : '',
+    reportExtra: async () => ['Opened from: the organizer page (not a YouTube tab)'],
     change,
     refresh: async () => {
       const r = await B.runtime.sendMessage({ type: 'yso-refresh-subs' });
@@ -76,7 +78,7 @@
 
   async function load() {
     const got = await S.load();
-    model = { tree: got.tree, channels: got.channels, subs: got.subs, syncInfo: got.syncInfo };
+    model = { tree: got.tree, channels: got.channels, subs: got.subs, syncInfo: got.syncInfo, broken: got.broken };
     org.update();
   }
 
