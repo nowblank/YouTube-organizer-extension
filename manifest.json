@@ -1,13 +1,14 @@
 {
   "manifest_version": 3,
   "name": "YouTube Subscription Organizer",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Sort your YouTube subscriptions into folders and sub folders with drag and drop, and filter the Subscriptions feed by folder.",
   "minimum_chrome_version": "116",
   "permissions": [
     "storage",
     "unlimitedStorage",
-    "contextMenus"
+    "contextMenus",
+    "scripting"
   ],
   "host_permissions": [
     "https://www.youtube.com/*"
@@ -35,7 +36,9 @@
         "lib/tree.js",
         "lib/ytparse.js",
         "lib/store.js",
+        "lib/autosort.js",
         "ui/tree-view.js",
+        "ui/organizer.js",
         "content/content.js"
       ],
       "css": [
@@ -48,6 +51,7 @@
     {
       "resources": [
         "ui/tree-view.css",
+        "ui/organizer.css",
         "content/sidebar.css"
       ],
       "matches": [
@@ -73,5 +77,13 @@
     "32": "icons/icon32.png",
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
+  },
+  "commands": {
+    "open-organizer": {
+      "suggested_key": {
+        "default": "Alt+Shift+O"
+      },
+      "description": "Open the subscription folders organizer"
+    }
   }
 }

@@ -17,6 +17,7 @@
  *   resolveDrop(drop) -> Promise<channel id or ''>  for things dragged in from YouTube;
  *                      drop = { key, url, html } (key: the channel of the video card that was dragged)
  *   ungroupedLimit     show at most this many Ungrouped channels until "Show all" is pressed
+ *   channelBadge(id)   -> { n, l } or nothing: show a dot for new videos (n) or a live badge (l)
  *   notify(text)       short message to show
  *   activeFolder       folder to highlight (the one the feed is filtered to)
  *   emptyHint          text when there are no folders and no subscriptions yet
@@ -171,6 +172,10 @@
       if (c.a) row.append(el('img', { class: 'avatar', src: c.a, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', draggable: 'false' }));
       else row.append(el('span', { class: 'avatar blank', text: (title.trim()[0] || '?').toUpperCase() }));
       row.append(el('span', { class: 'name', text: title }));
+      // YouTube's own signs from its sidebar list: live now, or new videos since you last looked.
+      const badge = opts.channelBadge ? opts.channelBadge(cid) : null;
+      if (badge && badge.l) row.append(el('span', { class: 'live', text: 'LIVE', title: 'Live now' }));
+      else if (badge && badge.n) row.append(el('span', { class: 'dot', title: 'New videos', 'aria-label': 'New videos' }));
       if (!opts.clickOpensChannel) row.append(el('span', { class: 'acts' }, actionButton('open', 'Open channel in a new tab', () => opts.openChannel && opts.openChannel(cid, true))));
       row.addEventListener('click', (e) => onChannelClick(e, cid));
       row.addEventListener('auxclick', (e) => { if (e.button === 1 && opts.openChannel) { e.preventDefault(); opts.openChannel(cid, true); } });

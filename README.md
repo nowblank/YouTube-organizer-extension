@@ -30,6 +30,29 @@ folders as deep as you like, and drag and drop everywhere.
   signed in to the same browser account (up to about 2,500 sorted channels; beyond that they
   stay on this computer). **Save a backup** and **Load a backup** move them anywhere.
 
+### New in 0.3
+
+- **Your groups in YouTube's own Subscriptions list:** the Subscriptions part of YouTube's left
+  sidebar shows your channels grouped, with arrows to open and close each group, in place of
+  YouTube's flat list. YouTube's dot for new videos and its live badge stay on each channel.
+  Any move, rename, new group or auto-sort shows there at once, with no reload. Fold
+  **Your groups** to see YouTube's own list again. If your subscriptions can't be read, YouTube's
+  list is left as it is and the groups get a **Folders** section of their own.
+- **The organizer works right on YouTube:** a folder button in YouTube's top bar (or
+  Alt+Shift+O) opens the full organizer as a panel beside the page: search, new folders,
+  many channels at once, backups and auto-sort. Every change shows at once in the panel, the
+  sidebar, the Subscriptions feed and your other YouTube tabs, with no reload.
+- **Auto-sort:** press **Auto-sort** and it suggests a folder for each channel in Ungrouped,
+  using the channel's name, description and recent video titles, and what's already in your
+  folders. You see the whole list, untick or change any of them, then move them in one go;
+  one Undo takes the whole sort back. When it isn't sure, the channel stays in Ungrouped.
+  New folders (like Gaming or Music) are only suggested when at least two channels would go in.
+  It all happens in your browser; nothing is sent anywhere but youtube.com.
+- **Shows up without a reload:** YouTube tabs that were already open start working as soon as
+  the extension is installed or updated, and an update takes over cleanly from the old version.
+- **Narrow windows:** the Folders section also appears in the sidebar YouTube slides in when the
+  window is narrow, and the top-bar button is always there.
+
 ### New in 0.2
 
 - **Drag whole videos:** drag any video card (its picture or title) onto a folder to move that
@@ -114,8 +137,8 @@ from this computer (save a backup first if you want to be safe).
    - Drop **between channels**: puts a channel in that exact spot.
    - You can also drag a video, or a channel's name or picture, from anywhere on YouTube onto a
      folder, or right-click it and choose **Move channel to folder**.
-3. **Lots of channels:** the organizer page (the arrow button next to **Folders**, or the
-   toolbar icon) has more room, search, and multi-select (Ctrl-click, Cmd-click on a Mac, or
+3. **Lots of channels:** the organizer (the folder button in YouTube's top bar, the arrow
+   button next to **Folders**, or the toolbar icon) has more room, search, auto-sort, and multi-select (Ctrl-click, Cmd-click on a Mac, or
    Shift-click), plus **Sort A to Z** on each folder.
 4. **Watch one folder:** click a folder's name. The Subscriptions feed opens showing only that
    folder's videos. Use the **Folder** picker above the feed to switch, or **Show all**.
@@ -155,6 +178,8 @@ Run the build after every change and commit the new zips.
 | `lib/tree.js` | the folder tree: moving, nesting, counts, repairs, backups |
 | `lib/ytparse.js` | reading YouTube's subscription data and channel links |
 | `lib/store.js` | saving, and syncing to other computers in pieces |
+| `lib/autosort.js` | auto-sort: suggests a folder for each channel |
+| `ui/organizer.js`, `ui/organizer.css` | the full organizer, used on YouTube and as its own page |
 | `ui/tree-view.js`, `ui/tree-view.css` | the folder tree you see, with drag and drop (sidebar and organizer page) |
 | `content/content.js` | the sidebar section, the feed filter and keeping the subscription list fresh |
 | `content/bridge.js` | runs inside YouTube's page to read the subscription list |

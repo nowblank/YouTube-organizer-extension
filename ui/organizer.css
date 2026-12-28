@@ -1,0 +1,51 @@
+/* YouTube Subscription Organizer - the full organizer (on YouTube as a panel, and as its own page). */
+.yso-org {
+  --o-fg: var(--yt-spec-text-primary, #0f0f0f);
+  --o-fg2: var(--yt-spec-text-secondary, #606060);
+  --o-bg: var(--yt-spec-base-background, #fff);
+  --o-raised: var(--yt-spec-raised-background, #fff);
+  --o-line: var(--yt-spec-10-percent-layer, rgba(0, 0, 0, 0.1));
+  --o-hover: var(--yt-spec-badge-chip-background, rgba(0, 0, 0, 0.05));
+  --o-accent: #3ea6ff;
+  color: var(--o-fg);
+  font: 14px/1.45 Roboto, "Segoe UI", Arial, sans-serif;
+  display: flex; flex-direction: column; gap: 10px; min-height: 0; height: 100%; box-sizing: border-box;
+}
+.yso-org * { box-sizing: border-box; }
+.yso-org h1 { font-size: 18px; margin: 0; }
+.yso-org h2 { font-size: 16px; margin: 0; }
+.yso-org h3 { font-size: 14px; margin: 14px 0 4px; }
+.yso-org .muted { color: var(--o-fg2); margin: 2px 0 0; }
+.yso-org .small { font-size: 12px; }
+.yso-org .org-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.yso-org .tools, .yso-org .review-actions, .yso-org .review-foot { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.yso-org button {
+  font: inherit; color: var(--o-fg); background: var(--o-hover); border: 1px solid var(--o-line);
+  border-radius: 18px; padding: 6px 14px; cursor: pointer;
+}
+.yso-org button:hover { filter: brightness(0.95); }
+.yso-org button:disabled { opacity: 0.6; cursor: default; }
+.yso-org button.primary { background: var(--o-fg); color: var(--o-bg); border-color: transparent; }
+.yso-org button.accent { background: var(--o-accent); color: #0f0f0f; border-color: transparent; font-weight: 500; }
+.yso-org button.close { border-radius: 50%; width: 34px; height: 34px; padding: 0; font-size: 16px; }
+.yso-org .bar { display: flex; gap: 8px; margin-bottom: 8px; }
+.yso-org input[type="search"] {
+  flex: 1; font: inherit; color: inherit; background: var(--o-bg); border: 1px solid var(--o-line); border-radius: 18px; padding: 7px 14px;
+}
+.yso-org select { font: inherit; color: inherit; background: var(--o-raised); border: 1px solid var(--o-line); border-radius: 6px; padding: 3px 6px; max-width: 200px; }
+.yso-org .selection { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 8px 12px; margin-bottom: 8px; border-radius: 8px; background: var(--o-hover); }
+.yso-org .main { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.yso-org .main[hidden], .yso-org .review[hidden], .yso-org [hidden] { display: none !important; }
+.yso-org .tree-wrap { flex: 1; min-height: 120px; overflow-y: auto; }
+.yso-org .tree-wrap .yso-tree { --yso-fg: var(--o-fg); --yso-fg2: var(--o-fg2); --yso-hover: var(--o-hover); --yso-active: var(--o-line); --yso-accent: var(--o-accent); }
+.yso-org .help summary { cursor: pointer; color: var(--o-fg2); }
+.yso-org .help ul { padding-left: 18px; margin: 6px 0; }
+.yso-org .review { display: flex; flex-direction: column; gap: 8px; min-height: 0; flex: 1; }
+.yso-org .review-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.yso-org .slist { flex: 1; overflow-y: auto; min-height: 100px; border-top: 1px solid var(--o-line); padding-top: 4px; }
+.yso-org .slist h3.unsure { color: var(--o-fg2); }
+.yso-org .srow { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; }
+.yso-org .srow:hover { background: var(--o-hover); }
+.yso-org .srow .sname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.yso-org .srow .why { color: var(--o-fg2); font-size: 12px; max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.yso-org .progress { color: var(--o-fg2); }
