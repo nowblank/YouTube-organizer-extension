@@ -49,3 +49,15 @@
 .yso-org .srow .sname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .yso-org .srow .why { color: var(--o-fg2); font-size: 12px; max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .yso-org .progress { color: var(--o-fg2); }
+
+/* First run, a problem with saved data, earlier copies and the problem report. */
+.yso-org .welcome { padding: 10px 12px; margin-bottom: 8px; border-radius: 8px; background: var(--o-hover); }
+.yso-org .warn { margin: 0 0 8px; padding: 8px 12px; border-radius: 8px; border: 1px solid #e3a008; }
+.yso-org .copies { list-style: none; padding: 0; margin: 6px 0; display: flex; flex-direction: column; gap: 4px; }
+.yso-org .copies li { display: flex; gap: 8px; align-items: center; justify-content: space-between; font-size: 13px; }
+.yso-org .copies button { padding: 3px 10px; font-size: 12px; }
+.yso-org textarea {
+  width: 100%; margin-top: 8px; font: 12px/1.4 ui-monospace, Consolas, monospace; color: var(--o-fg);
+  background: var(--o-bg); border: 1px solid var(--o-line); border-radius: 6px; padding: 6px 8px; resize: vertical;
+}
+.yso-org button:focus-visible, .yso-org input:focus-visible, .yso-org select:focus-visible, .yso-org summary:focus-visible { outline: 2px solid var(--o-accent); outline-offset: 2px; }
